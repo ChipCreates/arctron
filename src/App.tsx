@@ -1,50 +1,27 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useRef, useState } from "react";
+import GameCanvas, { type GameCanvasHandle, type HudSnapshot } from "./components/GameCanvas";
+import Hud from "./components/Hud";
+import StartScreen from "./components/StartScreen";
+import GameOverOverlay from "./components/GameOverOverlay";
+import { STATE, type GameStateName } from "./engine/entities";
 import "./App.css";
 
 function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+  const canvasRef = useRef<GameCanvasHandle>(null);
+  const [hud, setHud] = useState<HudSnapshot>({ score: 0, level: 1, zaps: 2, lives: 3 });
+  const [gameState, setGameState] = useState<GameStateName>(STATE.START);
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+  const handleStart = useCallback(() => {
+    canvasRef.current?.requestStart();
+  }, []);
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+    <div id="stage">
+      <GameCanvas ref={canvasRef} onHud={setHud} onGameState={setGameState} />
+      <Hud score={hud.score} level={hud.level} zaps={hud.zaps} lives={hud.lives} />
+      {gameState === STATE.START && <StartScreen onStart={handleStart} />}
+      {gameState === STATE.OVER && <GameOverOverlay score={hud.score} onRetry={handleStart} />}
+    </div>
   );
 }
 
