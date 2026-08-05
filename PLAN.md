@@ -20,13 +20,114 @@ Target platforms from one Tauri 2.x + React/TS codebase: Android, Linux, Windows
 Android SDK at `~/Android/Sdk` with NDK 27.0.12077973, platform-tools, emulator, AVD `qm_test`
 (Pixel 6 Pro, Android 16 `google_apis/x86_64`). rustup has `aarch64-linux-android`,
 `armv7-linux-androideabi`, `i686-linux-android`, `x86_64-linux-android`,
-`wasm32-unknown-unknown` installed. `gh` CLI 2.46.0 is installed.
+`wasm32-unknown-unknown` installed. `gh` CLI 2.46.0 is installed. `wasm-pack` is **not** yet
+installed (needed as of the Phase 1 revision below).
 
 **Known gaps**: Windows MSI/NSIS cannot be reliably produced from this Linux machine — Windows
-packaging is a CI-only step (Phase 6). **`gh auth status` currently reports an invalid token**
-for account `ChipCreates` — this blocks Task 0.1.4 below. Run `gh auth login -h github.com`
-interactively (out of band, before or during Phase 0) — this session cannot complete an OAuth
-device-code flow itself.
+packaging is a CI-only step (Phase 6).
+
+## Architecture revision: Rust/WASM engine (supersedes the original TS-engine design)
+
+The user authored `AGENTS.md` at the repo root after Phases 0–2 were already committed and
+pushed (`317cd8f` scaffold, `6bcc22a` TS engine port, `b663a7f` canvas/render loop), establishing
+a standing architecture for a planned *series* of games on this stack: React for UI/wrapper
+only, Canvas for rendering only, and **Rust compiled to WebAssembly as the sole source of truth
+for game simulation**, stepped on a **fixed timestep** (accumulate real elapsed time, step in
+fixed increments — never simulate proportionally to frame delta).
+
+An audit of the existing code/plan against `AGENTS.md` found this as the one hard architectural
+conflict. Given the choice between keeping the TS engine, documenting a VORTEX-specific
+exception, or reworking now — **the decision was to rework now**, before starting Phase 3 (input
+layer). This section (and the revised Phase 1/2 below) replaces the original all-TypeScript
+engine plan. Two tradeoffs were explicitly named and accepted when making that choice:
+
+- **Fixed-timestep vs. the `vortex.html` spec.** The original brief says to port
+  `vortex.html`'s *exact* behavior, and its update loop runs on variable `dt`. A correctly
+  implemented fixed-timestep accumulator (below) keeps the simulation visually/functionally
+  equivalent at any display refresh rate, but individual simulation steps no longer land at the
+  exact wall-clock instants the original's variable-dt loop would have used. This is a known,
+  accepted deviation — not a bug to chase.
+- **Web/PWA storage.** `AGENTS.md` says route saves through Tauri's filesystem, never browser
+  storage — but the brief requires an installable Web/PWA target with no Tauri backend at all.
+  Resolved: Tauri targets use `tauri-plugin-store` (filesystem-backed) as already planned; the
+  Web-only fallback uses **IndexedDB** (not `localStorage`) — folded into Phase 4.
+
+### The Rust/TS split
+
+**Two separate Rust crates**, both under a new Cargo workspace at the repo root:
+- `src-tauri/` (existing, unchanged in role) — native Tauri shell: window management, plugins,
+  capabilities. Never touches game state.
+- `engine/` (new) — the simulation crate, compiled to `wasm32-unknown-unknown` via
+  `wasm-bindgen`. Loaded by the webview's JS engine directly (same on desktop, Android, and
+  Web — this is why `AGENTS.md` notes JS↔WASM is in-process and doesn't go through Tauri IPC at
+  all). `src-tauri` does not depend on it.
+
+**Inside `engine/`, core logic stays plain Rust, wasm-bindgen-free.** `tube.rs`, `entities.rs`,
+and `game.rs` contain the actual port — the same types and logic as the (now removed)
+`src/engine/{tube,entities,game}.ts` — with zero `#[wasm_bindgen]` annotations, so they compile
+and test natively via `cargo test` (fast, no WASM runtime needed for correctness tests). A thin
+`World` facade in `lib.rs` is the *only* wasm-bindgen surface, exporting methods and typed-array
+getters to JS.
+
+**Entity storage stays AoS internally, exposed as SoA at the WASM boundary.** `AGENTS.md`'s
+Struct-of-Arrays rule is motivated by JS-read cost and avoiding per-entity FFI calls — that's
+satisfied by `lib.rs` exposing flattened `Float32Array`/`Uint8Array` views, regardless of
+whether `GameState` internally holds `Vec<Enemy>` (AoS) or parallel vecs (SoA). Given this game
+never has more than ~14 enemies, a handful of bullets, and small particle bursts, idiomatic
+`Vec<Enemy>` internally is the pragmatic choice — full internal SoA would add real complexity
+for zero measurable benefit at this scale. A deliberate reading of the rule, not a gap.
+
+**Tube geometry lives entirely in Rust — no duplication.** `tube.rs` keeps the full
+`corner()`/`laneMid()`/`shapeMul()` trig (needed internally anyway, e.g. to resolve a particle
+burst's spawn position). Rather than also reconstructing that trig in TS, `World` computes and
+exposes *final screen-space points* every frame — near/mid/far wireframe ring coordinates (spoke
+endpoints are derivable from the near/far rings, no separate data needed), and enemy/bullet/
+spike/player positions — as `Float32Array` getters. This matches `AGENTS.md`'s own routing
+heuristic ("reading coordinates directly from WASM memory") more closely than exposing scalar
+params would. `render.ts` becomes pure draw-call plumbing: read arrays, call `ctx.lineTo`/
+`ctx.fillRect`, no projection math at all. The one thing that stays TS-side is the transition's
+`scaleMul` echo-trail scaling (`x' = cx + (x-cx)*scaleMul`, needing only `cx`/`cy` scalars) —
+that's not duplicated geometry, since `scaleMul` doesn't exist in the simulation at all; it's a
+rendering-only animation parameter invented for the fly-through effect. The extra per-frame data
+(a few hundred floats at this segment/entity count, via zero-copy typed-array views) is
+negligible. During `TRANS`, `World` exposes the same ring/point getters for `old_tube` and
+`next_tube` in addition to the active tube, since both need drawing simultaneously.
+
+**Colors live entirely in Rust too — no lookup table in TS.** `World` resolves actual colors
+internally and exposes packed `0xRRGGBB` values directly: `enemy_colors(): Uint32Array`,
+`particle_colors(): Uint32Array` (each particle already carries whatever color it inherited at
+spawn). TS's only job is a generic `u32 → '#rrggbb'` formatter — a format adapter, not game
+knowledge. Bullet, spike, and player colors were already literal constants hardcoded directly in
+`vortex.html`'s render calls, never part of game state (e.g. `drawGlowLine(..., '#ffffff', 3)`
+for bullets) — those stay as TS rendering constants exactly as in the original; there's nothing
+to eliminate there since they were never duplicated game-design facts to begin with.
+
+**Fixed-timestep accumulator lives in TS**, inside `GameCanvas.tsx`'s existing RAF loop —
+consistent with `AGENTS.md`'s own rule that the loop lives in a single `useEffect`. Each real
+frame: compute real `dt` (clamped), accumulate it, then call `world.tick()` (no `dt` param —
+Rust bakes in `const FIXED_DT: f32 = 1.0/60.0`) in a `while (accumulator >= FIXED_DT)` loop,
+capped at a small max step count per frame (e.g. 5) to avoid a spiral-of-death after
+backgrounding/tab-switch. Input is sampled once per real frame via `world.set_input(...)` before
+that loop, not per fixed step.
+
+**New toolchain requirement**: `wasm-pack` (`cargo install wasm-pack`) — `wasm32-unknown-unknown`
+rustup target is already installed. Vite integration via `vite-plugin-wasm` +
+`vite-plugin-top-level-await`, consuming `wasm-pack build --target bundler` output.
+
+### Migration scope
+
+- **Delete** (superseded by `engine/`): `src/engine/tube.ts`, `entities.ts`, `game.ts`,
+  `__tests__/update.spec.ts`.
+- **Rewrite**: `src/engine/render.ts` (read WASM typed arrays instead of a TS `GameState`
+  object), `src/components/GameCanvas.tsx` (load/init the WASM module, run the fixed-timestep
+  accumulator, call `world.set_input()`/`tick()` instead of the old TS `update()`).
+- **Minor adjustment only**: `Hud.tsx`, `StartScreen.tsx`, `GameOverOverlay.tsx`, `App.tsx` —
+  these already only consume primitive score/level/zaps/lives numbers and a state string; only
+  the import source for the state-name type/constants changes.
+- **Phase 0 stands as committed** — no rework; the scaffold, Android init, and Tauri shell are
+  unaffected by where the game engine lives.
+- New commits, not history rewriting — Phases 1–2's existing commits stay in the log; the
+  rework lands as new commits that replace their file contents.
 
 ## Git & checkpoint workflow (applies to every phase below)
 
@@ -47,183 +148,135 @@ procedure, run identically after every phase:
      premature abstraction; dead code left behind from the port.
    Fix anything confirmed before proceeding — don't defer known issues to "later."
 2. **Fully test the phase**:
-   - `npx vitest run` — must be 100% green (from Phase 1 onward, once the suite exists).
+   - `cargo test` (run from `engine/`) — must be 100% green (from the revised Phase 1 onward);
+     this is the primary regression gate for engine logic, replacing the original plan's
+     `npx vitest run`.
+   - `npx tsc --noEmit` — gates the TS/React layer.
    - The phase-specific manual verification steps listed in that phase's checkpoint below.
    - Re-run the IP-hygiene grep gate:
      `grep -riE 'tempest|superzapper|\bclaw\b' --include=*.{ts,tsx,rs,json,md,html} .`
 3. **Commit**: review staged content (`git status` / `git diff --staged`) before committing —
    stage only the intended files, never a blanket `git add -A` without checking. Commit message
-   describes what the phase delivered.
-4. **Push** to `origin` (the private GitHub repo created in Phase 0, Task 0.1.5).
+   describes what the phase delivered. **No Claude/Anthropic co-author trailer** on any commit
+   in this repo (standing instruction).
+4. **Push** to `origin` (`ChipCreates/vortex`).
 5. **Stop.** Ask via AskUserQuestion whether to continue to the next phase or pause here. Do
    not start the next phase's work until the user answers.
 
 ---
 
-## Phase 0 — Bootstrap & scaffold
+## Phase 0 — Bootstrap & scaffold — ✅ DONE (`317cd8f`)
 
-### Step 0.1 — Version control
-- Task 0.1.1: `git init` in `/home/chip/Projects/vortex`.
-- Task 0.1.2: Add a minimal `.gitignore` (`node_modules/`, `dist/`, `src-tauri/target/`) —
-  note `src-tauri/gen/android` is **not** ignored; it's committed (see Task 0.4.3 for why).
-- Task 0.1.3: First commit: `vortex.html` + `.gitignore` — "Add reference prototype."
-- Task 0.1.4: **Blocked on user action** — confirm `gh auth status` is clean
-  (`gh auth login -h github.com` if not) before continuing.
-- Task 0.1.5: `gh repo create vortex --private --source=. --remote=origin` — creates the
-  remote and wires it as `origin`. Do not push yet (nothing but the reference file exists).
-
-### Step 0.2 — Scaffold Tauri + React + TS + Vite
-- Task 0.2.1: `npm create tauri-app@latest . -- --template react-ts --manager npm` from the
-  repo root. If the scaffolder refuses because the directory isn't empty (it has `vortex.html`,
-  `.git`, `.gitignore`, `PLAN.md`), scaffold into a throwaway temp dir instead and merge the
-  generated files up into the repo root (excluding anything that would overwrite `vortex.html`
-  or `PLAN.md`) — do not delete or overwrite either of those files.
-- Task 0.2.2: `npm install`.
-- Task 0.2.3: `npm install -D vitest jsdom vite-plugin-pwa`.
-- Task 0.2.4: Expand `.gitignore` for the newly-scaffolded structure (`dist/`,
-  `src-tauri/target/`, standard Vite/Node entries) — confirm `src-tauri/gen/android` stays
-  tracked, not ignored.
-
-### Step 0.3 — Project identity
-- Task 0.3.1: Set `identifier` in `src-tauri/tauri.conf.json` to `com.chipspencercreations.vortex`.
-- Task 0.3.2: Set the app/product name to `VORTEX` in `tauri.conf.json`.
-
-### Step 0.4 — Android init & orientation
-- Task 0.4.1: `npx tauri android init` — generates `src-tauri/gen/android/`.
-- Task 0.4.2: Edit `src-tauri/gen/android/app/src/main/AndroidManifest.xml`, set
-  `android:screenOrientation="fullSensor"` on the main activity, with an inline comment
-  explaining why (the engine's anisotropic tube sizing supports both orientations live; do not
-  lock to landscape). This is a manual edit that a future `rm -rf gen && android init` would
-  silently wipe.
-- Task 0.4.3: `git add` and commit `src-tauri/gen/android` deliberately (rather than
-  gitignoring generated code, as most Tauri templates default to) specifically so the manifest
-  orientation edit from 0.4.2 is version-controlled and can't be silently lost.
-
-### Step 0.5 — Local verification (placeholder screen only, no game logic yet)
-- Task 0.5.1: `npm run tauri dev` — confirm a placeholder window opens on Linux.
-- Task 0.5.2: `npm run tauri build` — confirm a binary/AppImage is produced and runs standalone.
-- Task 0.5.3: Start the emulator (`~/Android/Sdk/emulator/emulator -avd qm_test &`), then
-  `npm run tauri android dev` — confirm the placeholder installs and launches on it.
-- Task 0.5.4: `npx vite dev` — confirm the placeholder loads in a desktop browser; then
-  `npx vite build && npx vite preview` — confirm the production web build also works.
-
-### Checkpoint 0
-Run the standard checkpoint procedure above. Manual verification for this phase = all four
-Task 0.5.x targets render a placeholder screen without errors. Commit message: "Phase 0:
-scaffold Tauri+React+TS project, Android init, verified on Linux/Android/Web." Push, stop, ask.
+Scaffolded Tauri + React + TS + Vite, Android init with `fullSensor` orientation, verified
+placeholder screen on Linux/Android/Web. No rework needed by the Rust/WASM revision above.
 
 ---
 
-## Phase 1 — Port the engine (`/src/engine`, framework-agnostic TS)
+## Phase 1 — Port the engine to Rust/WASM
 
-### Step 1.1 — Project structure
-- Task 1.1.1: Create `src/engine/` with `tube.ts`, `entities.ts`, `game.ts`, and
-  `src/engine/__tests__/`.
+### Step 1.0 — Toolchain & crate scaffold
+- `cargo install wasm-pack`.
+- New root `Cargo.toml` workspace with `members = ["src-tauri", "engine"]`; verify `src-tauri`
+  still builds/bundles correctly once nested under a workspace (well-supported Tauri pattern,
+  but confirm rather than assume).
+- `engine/Cargo.toml`: `crate-type = ["cdylib", "rlib"]`, `wasm-bindgen` dependency.
+- `npm install -D vite-plugin-wasm vite-plugin-top-level-await`; wire into `vite.config.ts`.
+- Add an npm `build:wasm` script (`wasm-pack build engine --target bundler --out-dir
+  ../src/engine-wasm`); prepend it to the existing `dev`/`build` npm scripts so Tauri's already-
+  configured `beforeDevCommand`/`beforeBuildCommand` (`npm run dev` / `npm run build`)
+  automatically rebuild the WASM crate too, with no `tauri.conf.json` changes needed.
 
-### Step 1.2 — `tube.ts`
-- Task 1.2.1: Port `shapeMul(shape, angle)` (vortex.html:373–387).
-- Task 1.2.2: Port `shapeExtent(shape)` with its cache (vortex.html:394–406).
-- Task 1.2.3: Port `availablePlayArea()` (vortex.html:411–420) — note its `isTouch`/`W`/`H`
-  dependencies need to become explicit parameters or an injected context, since the engine is
-  framework/DOM-agnostic (no implicit `window` reads inside `/engine`).
-- Task 1.2.4: Port the `Tube` class verbatim — `layout()`, `cornerAngle()`, `corner()`,
-  `laneMid()`, `wrap()` (vortex.html:422–468). Preserve the anisotropic `rNearX/Y`/`rFarX/Y`
-  split and the `maxStretch = 1.55` clamp exactly.
+### Step 1.1 — `tube.rs` (plain Rust)
+Port `ShapeKind` enum, `shape_mul()`, `shape_extent()` (with cache), `available_play_area()`,
+and the `Tube` struct (`layout()`, `corner()`, `lane_mid()`, `wrap()`) from the removed
+`src/engine/tube.ts` (originally vortex.html:373–468), preserving the anisotropic
+`r_near_x/y`/`r_far_x/y` split and `maxStretch = 1.55` clamp exactly.
 
-### Step 1.3 — `entities.ts`
-- Task 1.3.1: Define TS types: `Player`, `Enemy` (type union `'talon' | 'bulwark' | 'lancer'`
-  — **not** `'chevron'`), `Bullet`, `Spike`, `Particle`, `GameState`.
-- Task 1.3.2: Port `newGame()` (vortex.html:476–501) and `initStars()` (vortex.html:522–527).
-- Task 1.3.3: Port `setupLevel(g, n)` (vortex.html:503–520).
-- Task 1.3.4: Port `spawnEnemy()` (vortex.html:726–740), using `'talon'` as the roll-default
-  type instead of `'chevron'`.
+### Step 1.2 — `entities.rs` (plain Rust)
+Port `EnemyType` (Talon/Bulwark/Lancer — no `chevron`), `EnemyState`, `Player`/`Enemy`/
+`Bullet`/`Spike`/`Particle`/`Star` structs, `GameState`, `new_game()`, `init_stars()`,
+`setup_level()`, `spawn_enemy()` from the removed `src/engine/entities.ts`.
 
-### Step 1.4 — `game.ts`
-- Task 1.4.1: Port the `STATE` enum and `update(dt)` skeleton (vortex.html:473, 745–759).
-- Task 1.4.2: Port shake/flash/invuln decay and input-driven `fLane` movement
-  (vortex.html:761–777) — engine takes movement intent (`dir: -1|0|1`, or a raw `fLane` delta)
-  as a parameter; it does not read `keys{}` globals directly.
-- Task 1.4.3: Port bullet advance, enemy climb/rim/planted state machine including the Bulwark
-  split and Lancer plant behavior (vortex.html:781–827), using `'talon'` for spawned splits.
-- Task 1.4.4: Port bullet-vs-enemy collision **before** bullet-vs-spike collision, preserving
-  exact loop order and filter timing (vortex.html:830–860). Add a one-line comment restating
-  why the order matters (planted Lancer sits at its own spike tip).
-- Task 1.4.5: Port spawn-timer logic and the level-complete → `TRANS` state transition,
-  including next-tube precomputation (vortex.html:864–882).
-- Task 1.4.6: Port particle aging/filtering (vortex.html:884–888).
-- Task 1.4.7: Port `tryFire()`, `tryFire_throttled()` (vortex.html:672–677, 891–895),
-  `doZap()` (vortex.html:679–692), `spawnBurst()` (vortex.html:694–703), `killPlayer()`
-  (vortex.html:705–721) — `killPlayer`'s `setTimeout` respawn needs to become an
-  engine-internal timer field ticked by `dt` (e.g. `respawnTimer`), not a real `setTimeout`,
-  so the engine stays free of browser globals and is deterministic under test.
+### Step 1.3 — `game.rs` (plain Rust)
+Port the state machine and `tick()` (fixed-dt version of `update(dt)`) from the removed
+`src/engine/game.ts`/`vortex.html`, including `try_fire`/`do_zap`/`kill_player`/`spawn_burst`
+and the `respawn_timer` field (still needed under fixed timestep — replaces the original's
+`setTimeout`). All 7 preserved behaviors from the original brief carry over unchanged:
+anisotropic tube sizing, continuous `fLane`, bullet-vs-enemy before bullet-vs-spike, Lancer
+plants/Bulwark splits without credit, Zap clearing behavior, the two-phase transition timing,
+and the three enemy behaviors. Add the `ColorKind` enum here, replacing string color fields.
 
-### Step 1.5 — Rename sweep
-- Task 1.5.1: `grep -rn "chevron"` across everything ported so far — zero results expected;
-  fix any stragglers.
+### Step 1.4 — `lib.rs`: the `World` wasm-bindgen facade
+`#[wasm_bindgen] struct World` wrapping `GameState`. Exported: `new()`, `tick()`,
+`set_input(dir, firing, zap_queued)`, `start_game(w, h, is_touch)`; scalar getters (score,
+level, lives, zaps, state, transition timers, `cx`/`cy` for the transition's `scaleMul`
+post-scale); and screen-space typed-array getters, computed fresh from the current `GameState`
+on every call (never cached, per `AGENTS.md`'s detachment warning):
+- Wireframe: `tube_ring_near/mid1/mid2/far_xs/ys()` for the active tube, plus the same set
+  prefixed `old_tube_`/`next_tube_` (valid only during `TRANS`).
+- Entities: `enemy_xs/ys/sizes/types()`, `bullet_x1s/y1s/x2s/y2s()` (trail line endpoints),
+  `spike_x1s/y1s/x2s/y2s()` + `spike_active()` (sized `tube.n`), `particle_xs/ys/ages/lifes()`,
+  `star_xs/ys/rs/as()`, `player_ax/ay/bx/by/outx/outy()` + `player_visible()` (pre-resolved
+  invuln-flicker check).
+- Color: `enemy_colors()`, `particle_colors()` — packed `0xRRGGBB` `Uint32Array`s.
 
-### Step 1.6 — Unit tests
-- Task 1.6.1: Vitest config: `test: { environment: 'node' }` for `src/engine` (no DOM needed).
-- Task 1.6.2: `makeState()` fixture builder in `__tests__/` producing a minimal valid
-  `GameState` (small `Tube`, empty arrays, player at lane 0).
-- Task 1.6.3: Test — bullet-vs-enemy resolves before bullet-vs-spike: planted Lancer at
-  `z=0.5`, bullet at `z=0.47` on the same lane, spike at `tipZ=0.5` on that lane. Assert the
-  Lancer dies, `spikes[lane].tipZ` is unchanged, score increased.
-- Task 1.6.4: Test — Lancer plants instead of dying: climbing Lancer driven to `z<=0`. Assert
-  `state === 'planted'`, `dead` falsy.
-- Task 1.6.5: Test — Bulwark reaching rim scores nothing and splits into two Talons: climbing
-  Bulwark driven to `z<=0`. Assert score/`killsThisLevel` unchanged, exactly two `'talon'`
-  entities exist, no `'bulwark'` remains.
-- Task 1.6.6: Test — anisotropic tube layout: call `Tube.layout()` with a wide (landscape) and
-  a tall (portrait) `availablePlayArea`, assert `rNearX !== rNearY` in both and that neither
-  axis exceeds `maxStretch` of the other's implied base radius.
-- Task 1.6.7: Test — `fLane` continuity: apply a sequence of small deltas and assert `fLane`
-  accumulates exactly (mod `n`), with `lane === round(fLane)` at every step — guards against
-  any regression to whole-lane snapping.
+### Step 1.5 — Rust unit tests (`cargo test`, replaces the vitest suite for engine logic)
+Port the 5 existing tests and their `makeState()`-equivalent fixture as `#[test]` functions in
+`game.rs`/`tube.rs`, operating on plain `GameState` — no wasm-bindgen involved, so they run
+natively and fast: bullet-vs-enemy-before-spike, Lancer-plants-not-dies, Bulwark-splits-without-
+credit, anisotropic tube sizing, `fLane` continuity.
+
+### Step 1.6 — Remove superseded TypeScript
+Delete `src/engine/tube.ts`, `entities.ts`, `game.ts`, `__tests__/update.spec.ts`. This leaves
+`src/engine/render.ts` and `src/components/GameCanvas.tsx` with dangling imports — expected and
+intentional, not a bug: they're both listed as full rewrites in Phase 2 (Migration scope,
+above), which is where the new WASM-based `render.ts`/`GameCanvas.tsx` land and the app builds
+end-to-end again. Leave `vitest`/`vite-plugin-pwa` installed for any future TS/React-level
+tests — just nothing currently exercises them until Phase 2's rewrite lands.
 
 ### Checkpoint 1
-Standard checkpoint procedure. Manual verification = `npx vitest run` all green (5 tests
-minimum from 1.6.3–1.6.7). Commit message: "Phase 1: port engine (tube, entities, game state)
-with regression tests for preserved behaviors." Push, stop, ask.
+Standard checkpoint procedure, **with one deliberate exception to the general "test the phase"
+gate**: `cargo test` (run from `engine/`) and `npm run build:wasm` are the actual gates for this
+phase, both must be green. `npx tsc --noEmit` and `npx vite build` are **expected to fail**
+after Step 1.6 — `render.ts`/`GameCanvas.tsx` won't compile again until Phase 2 rewires them to
+the new engine. Confirm the failure is exactly that (missing imports from the deleted files)
+and nothing else, so a real regression doesn't hide behind the expected one. No renderer is
+wired yet, so no manual/visual check applies here. IP-hygiene grep gate as usual.
 
 ---
 
-## Phase 2 — Canvas + render loop
+## Phase 2 — Canvas + render loop (WASM-driven)
 
-### Step 2.1 — `GameCanvas.tsx` shell
-- Task 2.1.1: `useRef<HTMLCanvasElement>`, mount-time DPR-aware resize (port
-  vortex.html:325–336), `resize`/`orientationchange` listeners.
-- Task 2.1.2: `requestAnimationFrame` loop declared **outside** React's render cycle
-  (component-scoped closure or a module-level engine instance) — port the `loop(now)` shape
-  (vortex.html:1142–1156): clamp `dt`, call `tube.layout()`, `update(dt)`, `render()`.
+### Step 2.1 — WASM loader & fixed-timestep accumulator
+`src/engine/wasm.ts`: async init wrapper around the `wasm-pack --target bundler` output.
+`GameCanvas.tsx`: replace the old TS `update()` call with the accumulator loop described above,
+calling `world.tick()` 0–5 times per real frame.
 
-### Step 2.2 — `render.ts`
-- Task 2.2.1: Port `drawGlowLine`, `scaledCorner` (vortex.html:900–916).
-- Task 2.2.2: Port `drawTubeWireframe` (vortex.html:918–963).
-- Task 2.2.3: Port `drawEnemy` (vortex.html:1088–1108), using the `'talon'` type check.
-- Task 2.2.4: Port `drawPlayer` (vortex.html:1110–1137).
-- Task 2.2.5: Port `drawTransition` (vortex.html:1049–1086), preserving the two-phase
-  timing and 4-echo-copy trail exactly.
-- Task 2.2.6: Port the top-level `render()` composite (vortex.html:965–1038): background/stars,
-  state dispatch to `drawTransition` vs normal frame, shake offset, zap flash overlay.
+### Step 2.2 — `render.ts` rewrite
+No projection trig in TS at all — iterate the screen-space typed-array getters (re-fetched
+every frame, never cached) and issue the same `ctx.lineTo`/`ctx.fillRect`/glow-line calls as
+before, just reading pre-computed points instead of calling `tube.laneMid()`/`corner()` locally.
+The transition's echo/shrink-in scaling (`scaledCorner`'s `x' = cx + (x-cx)*scaleMul`) is the
+one bit of position math that stays in TS, applied to the wireframe points after reading them.
+New `colors.ts`: a single generic `toHex(u32): string` formatter — no per-color lookup table.
 
-### Step 2.3 — Wire engine to renderer
-- Task 2.3.1: Instantiate a `newGame()`, call `startGame()`-equivalent, confirm the wired loop
-  renders the tube/player/enemies at a stable frame rate with no React involvement per frame.
+### Step 2.3 — Re-wire `GameCanvas.tsx`
+Same external shape as before (temporary inline keyboard handler slated for replacement in
+Phase 3, throttled HUD/state callbacks) but driving `World` via `set_input()`/`tick()` instead
+of the old TS `update()`.
 
-### Step 2.4 — HUD (throttled React state)
-- Task 2.4.1: `Hud.tsx` subscribes to score/level/zap/lives via a push-on-change mechanism
-  (engine calls a callback only when a HUD value actually changes, or a ~4–10Hz sampled
-  `setState`) — never a per-frame `setState`.
-
-### Step 2.5 — Overlays
-- Task 2.5.1: `StartScreen.tsx` / `GameOverOverlay.tsx` porting `#overlay` markup/behavior
-  (vortex.html:298–305, 655–660).
+### Step 2.4/2.5 — HUD & overlays
+`Hud.tsx`, `StartScreen.tsx`, `GameOverOverlay.tsx`, `App.tsx`: only the import source for the
+game-state-name type/constants changes (now from `src/engine/wasm.ts`, mapping Rust's `u8`
+state enum to the same `'start'|'play'|'trans'|'over'` strings) — everything else is unchanged
+since these components only ever consumed primitive values.
 
 ### Checkpoint 2
-Standard checkpoint procedure. Manual verification = visually confirm, on the Linux dev build,
-that the tube renders, player token tracks keyboard/mouse input, enemies spawn/climb, and the
-level-transition fly-through plays correctly end to end at least once. Commit: "Phase 2: canvas
-render loop and HUD, engine wired to Canvas2D renderer." Push, stop, ask.
+Same manual verification bar as originally planned — visually confirm tube/player/enemy
+rendering, keyboard movement, and the full two-phase transition animation via the web build
+(headless Chrome + CDP click/keyboard driving, as used for the original Checkpoint 2). `cargo
+test` still green. Confirm Linux and Android builds still compile with the new WASM step wired
+into `npm run build`/`npm run tauri android build`.
 
 ---
 
@@ -234,7 +287,8 @@ render loop and HUD, engine wired to Canvas2D renderer." Push, stop, ask.
   firing: boolean, zapQueued: boolean }` sampled once per frame).
 
 ### Step 3.2 — Keyboard source
-- Task 3.2.1: Port arrow/A-D/space/shift handling (vortex.html:535–543, 770–779).
+- Task 3.2.1: Port arrow/A-D/space/shift handling (vortex.html:535–543, 770–779), replacing
+  Phase 2's temporary inline handler.
 
 ### Step 3.3 — Swipe pad (verbatim port)
 - Task 3.3.1: `TouchControls.tsx` — port `PX_PER_LANE`, `rotateByPixels`, `padStart`/`padMove`,
@@ -249,7 +303,9 @@ render loop and HUD, engine wired to Canvas2D renderer." Push, stop, ask.
   d-pad to the same `dir`/`fLaneDelta` model as keyboard/swipe.
 
 ### Step 3.6 — Wire sources into the engine
-- Task 3.6.1: All sources feed one merged input snapshot per frame into `update(dt)`.
+- Task 3.6.1: All sources feed one merged input snapshot per frame into
+  `world.set_input(...)`, called once per real frame before the fixed-step tick loop (not into
+  a TS `update(dt)` — the engine now lives in Rust/WASM per the Phase 1/2 revision above).
 
 ### Checkpoint 3
 Standard checkpoint procedure. Manual verification = on Linux, confirm keyboard, mouse-drag,
@@ -264,8 +320,14 @@ same. Commit: "Phase 3: input layer — keyboard, swipe/mouse, gamepad." Push, s
 ### Step 4.1 — Storage
 - Task 4.1.1: `npm run tauri add store` (installs `@tauri-apps/plugin-store` +
   `tauri-plugin-store` crate, registers it in `Cargo.toml`/`lib.rs`).
-- Task 4.1.2: `storage.ts` interface (`get`/`set`), `storage.web.ts` (`localStorage`),
-  `storage.tauri.ts` (`@tauri-apps/plugin-store`, lazy-memoized `load('store.json')`).
+- Task 4.1.2: `storage.ts` interface (`get`/`set`), `storage.tauri.ts`
+  (`@tauri-apps/plugin-store`, lazy-memoized `load('store.json')`), `storage.web.ts` using
+  **IndexedDB** (not `localStorage` — per the AGENTS.md-driven decision above; the Web/PWA
+  target has no Tauri backend to route saves through, and IndexedDB was chosen over
+  `localStorage` for that fallback this session).
+- Task 4.1.3: Save payload includes a `version` field (e.g. `{ version: 1, highScore,
+  settings }`) per `AGENTS.md`'s save-versioning rule; forward-compatible load logic to be
+  finalized once the full payload shape lands in Phase 5.
 
 ### Step 4.2 — Haptics
 - Task 4.2.1: `npm run tauri add haptics` (installs `@tauri-apps/plugin-haptics` +
@@ -276,6 +338,8 @@ same. Commit: "Phase 3: input layer — keyboard, swipe/mouse, gamepad." Push, s
 ### Step 4.3 — Audio
 - Task 4.3.1: Port the synthesized-SFX WebAudio module unchanged (vortex.html:344–366) —
   single implementation, no `.tauri.ts`/`.web.ts` split needed (works identically in both).
+  Triggered by draining `World`'s per-tick event queue (fire/hit/spawn/death/zap/level) each
+  frame, mirroring the old TS engine's `events` array design.
 
 ### Step 4.4 — Selection point
 - Task 4.4.1: `src/platform/index.ts` — `isTauri()` from `@tauri-apps/api/core` selects
@@ -291,7 +355,7 @@ Standard checkpoint procedure, plus explicitly verify every item below before pr
 polish (Phase 5):
 - [ ] Side-by-side match against `vortex.html` for enemy behavior, scoring, transition
       animation, swipe responsiveness.
-- [ ] All 7 preserved-logic items intact; all Phase 1 unit tests still passing.
+- [ ] All 7 preserved-logic items intact; all Phase 1 Rust tests (`cargo test`) still passing.
 - [ ] Portrait + landscape on the `qm_test` Android emulator, no shape clipping.
 - [ ] Linux desktop build runs.
 - [ ] Web build runs in a browser.
@@ -306,7 +370,8 @@ stop, ask.
 ## Phase 5 — Polish
 
 ### Step 5.1 — Persistent high score
-- Task 5.1.1: On game over, compare/write `highScore` via `platform/storage`.
+- Task 5.1.1: On game over, compare/write `highScore` via `platform/storage`, using the
+  versioned save payload shape from Phase 4 Task 4.1.3.
 
 ### Step 5.2 — Mute/volume toggle
 - Task 5.2.1: Settings-backed mute flag gating `sfx`/music output; UI toggle on HUD or overlay.
@@ -314,7 +379,8 @@ stop, ask.
 ### Step 5.3 — Pause
 - Task 5.3.1: Manual pause button/key.
 - Task 5.3.2: Replace the prototype's incomplete `PAUSED_BY_VIS` stub (vortex.html:639–641)
-  with real pause-on-visibility/focus-loss and resume handling.
+  with real pause-on-visibility/focus-loss and resume handling (pausing the fixed-timestep
+  accumulator, not just skipping `tick()` calls, so no catch-up burst happens on resume).
 
 ### Step 5.4 — Hit-stop
 - Task 5.4.1: ~40ms frame freeze + small flash on enemy kills.
@@ -344,12 +410,14 @@ mute, pause, hit-stop, haptics, title screen scores." Push, stop, ask.
 
 ### Step 6.3 — Web
 - Task 6.3.1: `vite-plugin-pwa` config (`display: 'fullscreen'`, `orientation: 'landscape'`,
-  icons at 192/512/maskable); confirm installability in a browser.
+  icons at 192/512/maskable); confirm installability in a browser. Confirm the WASM asset is
+  correctly precached by the service worker.
 
 ### Step 6.4 — Windows (CI-only)
 - Task 6.4.1: Add a `windows-latest` GitHub Actions job using `tauri-action` to produce
-  NSIS/MSI bundles. This step's "test" is a green CI run, not local execution — Windows
-  packaging is not achievable on this machine (see Context).
+  NSIS/MSI bundles, including the `wasm-pack`/`build:wasm` step. This step's "test" is a green
+  CI run, not local execution — Windows packaging is not achievable on this machine (see
+  Context).
 
 ### Checkpoint 6
 Standard checkpoint procedure. Manual verification = Linux and Web artifacts installable
