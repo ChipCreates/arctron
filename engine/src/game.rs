@@ -9,7 +9,7 @@ use crate::entities::{
     setup_level, spawn_enemy, ColorKind, Difficulty, EngineInput, Enemy, EnemyState, EnemyType,
     EngineEvent, GameState, GameStateName, Particle, PowerUp, PowerUpKind,
 };
-use crate::tube::{Point, Shape, Tube, Viewport, SHAPES};
+use crate::tube::{shape_for_level, Point, Shape, Tube, Viewport};
 
 /// Baked-in fixed simulation step. The accumulator that decides *how many*
 /// times to call `tick()` per real frame lives on the JS side
@@ -287,9 +287,9 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
     // either way — not a behavior anything depends on.
     let initial_enemy_count = g.enemies.len();
     for i in 0..initial_enemy_count {
-        let (kind, lane, z, speed, state) = {
+        let (kind, lane, z, speed, state, flip_timer) = {
             let en = &g.enemies[i];
-            (en.kind, en.lane, en.z, en.speed, en.state)
+            (en.kind, en.lane, en.z, en.speed, en.state, en.flip_timer)
         };
 
         match state {
@@ -302,6 +302,23 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
                     match &mut g.spikes[lane as usize] {
                         Some(sp) => sp.tip_z = sp.tip_z.min(clamped),
                         slot @ None => *slot = Some(crate::entities::Spike { tip_z: clamped }),
+                    }
+                }
+
+                // Strider's "lane walker" identity: instead of climbing a
+                // fixed lane like everything else, it hops to a random
+                // adjacent lane at intervals while climbing — reusing
+                // flip_timer (idle here for every other Climb-state enemy)
+                // as the countdown, same field Rim-state reuses for its own
+                // direction-decision timing.
+                if kind == EnemyType::Strider {
+                    let remaining = flip_timer - dt;
+                    if remaining <= 0.0 {
+                        let dir: i32 = if g.rng.next_f32() < 0.5 { -1 } else { 1 };
+                        g.enemies[i].lane = tube.wrap(lane as i32 + dir);
+                        g.enemies[i].flip_timer = 0.35 + g.rng.next_f32() * 0.25;
+                    } else {
+                        g.enemies[i].flip_timer = remaining;
                     }
                 }
 
@@ -347,11 +364,12 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
                             // the level can't complete around it
                             g.enemies[i].state = EnemyState::Planted;
                         }
-                        // Warden joins the rim-hunt like Talon (not the
-                        // passive Lancer-plant) — a half-killed Warden
-                        // should stay a threat, matching its "tanky
-                        // front-liner" identity.
-                        EnemyType::Talon | EnemyType::Warden => {
+                        // Warden and Strider join the rim-hunt like Talon
+                        // (not the passive Lancer-plant) — a half-killed
+                        // Warden should stay a threat, and Strider's erratic
+                        // lane-walk was only ever a Climb-phase trait, not a
+                        // permanent identity.
+                        EnemyType::Talon | EnemyType::Warden | EnemyType::Strider => {
                             g.enemies[i].state = EnemyState::Rim;
                             g.enemies[i].flip_timer = 0.35;
                         }
@@ -419,6 +437,9 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
                         EnemyType::Bulwark => 100,
                         EnemyType::Lancer => 50,
                         EnemyType::Warden => 250,
+                        // Harder to line up a shot on mid-climb than a
+                        // straight-line Talon, worth a modest premium.
+                        EnemyType::Strider => 175,
                     };
                     hits.push((
                         tube.lane_mid(en.lane as f32, en.z),
@@ -560,7 +581,8 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         g.trans_timer = 0.0;
         g.old_tube = g.tube;
         let next_level = g.level + 1;
-        let n_shape = SHAPES[((next_level - 1) % SHAPES.len() as u32) as usize];
+        let is_portrait = viewport.h >= viewport.w;
+        let n_shape = shape_for_level(next_level, is_portrait);
         let n_far_point = n_shape == Shape::Spike || next_level.is_multiple_of(4);
         let n_seg = 12 + (next_level % 4);
         let mut next_tube = Tube::new(n_seg, n_shape, n_far_point);
@@ -788,6 +810,67 @@ mod tests {
             !g.enemies.iter().any(|e| e.kind == EnemyType::Warden),
             "Warden must not spawn before level 3"
         );
+    }
+
+    #[test]
+    fn spawn_enemy_never_produces_strider_before_level_2() {
+        let mut g = make_state();
+        g.level = 1;
+        for _ in 0..500 {
+            spawn_enemy(&mut g);
+        }
+        assert!(
+            !g.enemies.iter().any(|e| e.kind == EnemyType::Strider),
+            "Strider must not spawn before level 2"
+        );
+    }
+
+    #[test]
+    fn strider_shifts_to_an_adjacent_lane_while_climbing() {
+        let mut g = make_state();
+        g.enemies.push(Enemy {
+            kind: EnemyType::Strider,
+            lane: 4,
+            z: 0.9,
+            speed: 0.0, // isolate the lane-shift from also crossing z<=0
+            state: EnemyState::Climb,
+            flip_timer: 0.005, // less than FIXED_DT (1/60s), guaranteed to fire this tick
+            color: ColorKind::Crimson,
+            dead: false,
+            hp: 1,
+        });
+
+        tick(&mut g, VIEWPORT);
+
+        let lane_after = g.enemies[0].lane;
+        assert_ne!(lane_after, 4, "strider should have hopped off its spawn lane");
+        assert!(
+            lane_after == 3 || lane_after == 5,
+            "strider should only move to an *adjacent* lane, got {lane_after}"
+        );
+        assert!(g.enemies[0].flip_timer > 0.0, "flip_timer should have been reset after the shift");
+    }
+
+    #[test]
+    fn strider_joins_rim_hunt_like_talon_on_reaching_the_rim() {
+        let mut g = make_state();
+        g.enemies.push(Enemy {
+            kind: EnemyType::Strider,
+            lane: 2,
+            z: 0.01,
+            speed: 1.0,
+            state: EnemyState::Climb,
+            flip_timer: 999.0, // don't also trigger a lane-shift this tick
+            color: ColorKind::Crimson,
+            dead: false,
+            hp: 1,
+        });
+
+        tick(&mut g, VIEWPORT); // z: 0.01 - 1*FIXED_DT < 0
+
+        assert_eq!(g.enemies.len(), 1);
+        assert_eq!(g.enemies[0].state, EnemyState::Rim);
+        assert!(!g.enemies[0].dead);
     }
 
     #[test]

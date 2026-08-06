@@ -39,6 +39,7 @@ fn enemy_type_code(t: EnemyType) -> u8 {
         EnemyType::Bulwark => 1,
         EnemyType::Lancer => 2,
         EnemyType::Warden => 3,
+        EnemyType::Strider => 4,
     }
 }
 
@@ -98,6 +99,16 @@ fn all_ring_points(tube: &Tube) -> (Vec<f32>, Vec<f32>) {
     (xs, ys)
 }
 
+/// The prototype (vortex.html's drawPlayer) pushes the tip out by a flat
+/// 12px regardless of the lane's actual width at that angle — fine on a
+/// Circle tube, but on Box/Diamond/Star/Spike (whose lane width varies with
+/// angle) it makes the marker look disproportionate on narrow vs. wide
+/// lanes. User-directed deviation from the reference spec: scale the tip
+/// depth by the lane's base width (`len`, below) instead of a flat pixel
+/// constant. 0.12 was picked to roughly match the original's look on a
+/// typical Circle-tube lane width, then verified visually on-device.
+const TIP_DEPTH_RATIO: f32 = 0.12;
+
 /// Mirrors the prototype's `drawPlayer()` geometry: the two rim points
 /// bounding the player's current lane-straddling position, plus the
 /// outward-pushed third point of the triangle.
@@ -123,8 +134,9 @@ fn player_geometry(tube: &Tube, player: &entities::Player) -> PlayerGeometry {
     let len = if len == 0.0 { 1.0 } else { len };
     let nx = -dy / len;
     let ny = dx / len;
-    let out_x = mx + nx * 12.0;
-    let out_y = my + ny * 12.0;
+    let tip_depth = len * TIP_DEPTH_RATIO;
+    let out_x = mx + nx * tip_depth;
+    let out_y = my + ny * tip_depth;
     let flicker = if player.invuln > 0.0 {
         (player.invuln * 30.0).sin() > 0.0
     } else {
@@ -155,6 +167,16 @@ impl World {
     /// input has happened. `start_game()` below reinitializes stars again
     /// itself for the actual run, same as the original's `startGame()` did.
     pub fn init_stars(&mut self, w: f32, h: f32, is_touch: bool) {
+        entities::init_stars(&mut self.state, viewport(w, h, is_touch));
+    }
+
+    /// Abandons the run in progress and drops back to the idle Start-screen
+    /// state — same shape as `new()` + `init_stars()`, just reusing the
+    /// existing World rather than requiring the caller to construct a new
+    /// one. Used by the pause menu's "quit to menu" action.
+    pub fn quit_to_menu(&mut self, w: f32, h: f32, is_touch: bool) {
+        let seed = self.state.rng.next_f32().to_bits() as u64;
+        self.state = entities::new_game(seed, Difficulty::default());
         entities::init_stars(&mut self.state, viewport(w, h, is_touch));
     }
 

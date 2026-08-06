@@ -2,7 +2,7 @@
 // entities.ts (itself ported from vortex.html's newGame(), initStars(),
 // setupLevel(), spawnEnemy()).
 use crate::rng::Rng;
-use crate::tube::{Shape, Tube, Viewport, SHAPES};
+use crate::tube::{shape_for_level, Shape, Tube, Viewport};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameStateName {
@@ -21,6 +21,12 @@ pub enum EnemyType {
     Bulwark,
     Lancer,
     Warden,
+    // User-requested "lane walker": shifts sideways to a random adjacent
+    // lane at intervals while climbing (game.rs's Climb-state handling),
+    // rather than climbing a fixed lane like the others — harder to lead a
+    // shot on. Joins the same rim-hunt behavior as Talon/Warden once it
+    // reaches the rim; see game.rs's Climb->Rim transition match.
+    Strider,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +97,7 @@ pub enum ColorKind {
     Green,   // bulwark
     Amber,   // lancer / spikes
     Violet,  // warden
+    Crimson, // strider
     // Bullets are white, but that color is a TS-side rendering literal
     // (never part of game state, same as in the original prototype), so
     // this variant currently has no Rust construction site. Kept for the
@@ -108,6 +115,7 @@ impl ColorKind {
             ColorKind::Green => 0x59ff8f,
             ColorKind::Amber => 0xffb020,
             ColorKind::Violet => 0xb26bff,
+            ColorKind::Crimson => 0xff4d4d,
             ColorKind::White => 0xffffff,
         }
     }
@@ -328,7 +336,8 @@ pub fn init_stars(g: &mut GameState, viewport: Viewport) {
 }
 
 pub fn setup_level(g: &mut GameState, viewport: Viewport, n: Option<u32>) {
-    let shape = SHAPES[((g.level - 1) % SHAPES.len() as u32) as usize];
+    let is_portrait = viewport.h >= viewport.w;
+    let shape = shape_for_level(g.level, is_portrait);
     let far_is_point = shape == Shape::Spike || g.level.is_multiple_of(4);
     let seg_count = n.unwrap_or(12 + (g.level % 5));
     let mut tube = Tube::new(seg_count, shape, far_is_point);
@@ -365,14 +374,17 @@ pub fn spawn_enemy(g: &mut GameState) {
     };
     let lane = (g.rng.next_f32() * n as f32) as u32;
     let roll = g.rng.next_f32();
-    // Warden band (10% weight, carved from Talon's default share) only
-    // opens up from level 3 on — enemy *composition* otherwise stays fixed
+    // Strider (12% weight, level >= 2) and Warden (10% weight, level >= 3)
+    // are carved from Talon's default share and only open up at their
+    // respective level gates — enemy *composition* otherwise stays fixed
     // across the whole game.
     let kind = if roll < 0.18 {
         EnemyType::Bulwark
     } else if roll < 0.34 && g.level > 1 {
         EnemyType::Lancer
-    } else if roll < 0.44 && g.level >= 3 {
+    } else if roll < 0.46 && g.level >= 2 {
+        EnemyType::Strider
+    } else if roll < 0.56 && g.level >= 3 {
         EnemyType::Warden
     } else {
         EnemyType::Talon
@@ -381,6 +393,7 @@ pub fn spawn_enemy(g: &mut GameState) {
         * (match kind {
             EnemyType::Bulwark => 0.7,
             EnemyType::Warden => 0.55,
+            EnemyType::Strider => 0.8,
             _ => 1.0,
         })
         * (0.9 + g.rng.next_f32() * 0.3)
@@ -391,6 +404,7 @@ pub fn spawn_enemy(g: &mut GameState) {
         EnemyType::Bulwark => ColorKind::Green,
         EnemyType::Lancer => ColorKind::Amber,
         EnemyType::Warden => ColorKind::Violet,
+        EnemyType::Strider => ColorKind::Crimson,
     };
     let hp = if kind == EnemyType::Warden { 2 } else { 1 };
     g.enemies.push(Enemy {

@@ -159,7 +159,7 @@ function drawEnemy(
     ctx.lineTo(-size * 0.7, size * 0.7);
     ctx.closePath();
     ctx.stroke();
-  } else {
+  } else if (typeCode === 3) {
     // warden — filled hexagon, armored look, distinct from the stroked-only shapes above
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
@@ -170,6 +170,14 @@ function drawEnemy(
     }
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+  } else {
+    // strider — wide X, wider than tall so it reads distinctly from the
+    // other (roughly square-bounded) enemy glyphs at a glance
+    ctx.moveTo(-size * 1.1, -size * 0.55);
+    ctx.lineTo(size * 1.1, size * 0.55);
+    ctx.moveTo(size * 1.1, -size * 0.55);
+    ctx.lineTo(-size * 1.1, size * 0.55);
     ctx.stroke();
   }
   ctx.restore();
@@ -229,6 +237,12 @@ function drawPlayer(
   const dx = bx - ax, dy = by - ay;
   const len = Math.hypot(dx, dy) || 1;
   const nx = -dy / len, ny = dx / len;
+  // Matches lib.rs's TIP_DEPTH_RATIO (0.12) at the same 3:1 tip:notch ratio
+  // the original vortex.html used (12px tip / 4px notch) — scaled by the
+  // lane's actual base width (len) instead of a flat pixel constant, so the
+  // marker stays proportionate across tube shapes whose lane width varies
+  // with angle (Box/Diamond/Star/Spike/etc.), not just Circle.
+  const notchDepth = len * 0.04;
 
   ctx.save();
   ctx.strokeStyle = '#fff';
@@ -240,7 +254,7 @@ function drawPlayer(
   ctx.moveTo(ax, ay);
   ctx.lineTo(outX, outY);
   ctx.lineTo(bx, by);
-  ctx.lineTo(mx - nx * 4, my - ny * 4);
+  ctx.lineTo(mx - nx * notchDepth, my - ny * notchDepth);
   ctx.closePath();
   ctx.stroke();
   ctx.globalAlpha = 0.25;

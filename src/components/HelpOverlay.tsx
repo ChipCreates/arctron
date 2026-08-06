@@ -12,7 +12,7 @@ export default function HelpOverlay({ onClose }: HelpOverlayProps) {
         <section className="help-section">
           <h2>About</h2>
           <p>
-            Arctron is an original vector tube shooter. Pilot a claw around the rim of a
+            Arctron is an original vector tube shooter. Pilot a marker around the rim of a
             rotating tube, blast enemies climbing out of its center before they reach you,
             and clear each wave to advance through five shifting tube shapes.
           </p>
@@ -22,6 +22,11 @@ export default function HelpOverlay({ onClose }: HelpOverlayProps) {
           <h2>Controls</h2>
           <p>KEYBOARD: ◀ ▶ or A/D to move &middot; SPACE to fire &middot; SHIFT to zap &middot; P/ESC to pause</p>
           <p>TOUCH: swipe the left pad to rotate &middot; ● to fire &middot; ZAP to bomb</p>
+          <p>
+            Pausing opens RESUME/MENU/QUIT &mdash; MENU abandons the run back to the start
+            screen, QUIT closes the app. On Android, the back button does the same thing in
+            order: close a menu, pause, then quit to menu.
+          </p>
         </section>
 
         <section className="help-section">
@@ -37,6 +42,9 @@ export default function HelpOverlay({ onClose }: HelpOverlayProps) {
             <br />
             <strong>Warden</strong> &mdash; armored, takes two hits to destroy, hunts like a
             Talon.
+            <br />
+            <strong>Strider</strong> &mdash; shifts erratically between adjacent lanes while
+            climbing, then hunts like a Talon once it reaches the rim.
           </p>
         </section>
 

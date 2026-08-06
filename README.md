@@ -1,11 +1,204 @@
-# Arctron
+<p align="center">
+  <img src="public/pwa-512.png" alt="Arctron" width="160" />
+</p>
 
-An original vector tube shooter, built with Tauri + React + TypeScript, targeting Android,
-Linux, Windows, and Web.
+<h1 align="center">Arctron</h1>
 
-`vortex.html` in the repo root is the reference prototype — the executable spec this port is
-built from. See `PLAN.md` for the phased implementation plan.
+<p align="center">An original vector tube shooter — pilot a marker around the rim of a rotating
+tube, blast enemies climbing out of its center, and clear each wave before they reach you.</p>
 
-## Recommended IDE Setup
+<p align="center">
+  Built with Tauri 2 + React/TypeScript + a Rust/WASM engine.<br/>
+  Targets Android, Linux, Windows, and the Web.
+</p>
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+<p align="center">
+  <img src="docs/images/gameplay-desktop.png" alt="Desktop gameplay" width="70%" />
+</p>
+<p align="center">
+  <img src="docs/images/gameplay-mobile.png" alt="Mobile gameplay" height="420" />
+</p>
+
+## Contents
+
+- [How to play](#how-to-play)
+- [Enemies](#enemies)
+- [Power-ups](#power-ups)
+- [Scoring & tactics](#scoring--tactics)
+- [Game modes](#game-modes)
+- [Achievements](#achievements)
+- [Building from source](#building-from-source)
+- [Downloads](#downloads)
+- [Project layout](#project-layout)
+
+## How to play
+
+Enemies climb out of the tube's center along its lanes. Shoot them before they reach the rim —
+let too many through and you lose a life. Clear a level's kill quota to advance to the next
+(reshaped) tube.
+
+**Keyboard**
+
+| Action | Key |
+|---|---|
+| Move | ◀ ▶ or A / D |
+| Fire | Space |
+| Zap (screen-clear bomb) | Shift |
+| Pause | P or Esc |
+
+**Touch**
+
+| Action | Control |
+|---|---|
+| Move | Swipe the left pad |
+| Fire | ● button |
+| Zap | ZAP button |
+
+**Navigation**
+
+The start screen has three buttons: **SETTINGS** (difficulty, Daily Challenge, sound),
+**ACHIEVEMENTS**, and **HELP**. Tap or press fire anywhere else on the start screen to launch a
+run.
+
+Pausing mid-run (P/Esc, or the HUD's PAUSE button) opens **RESUME** / **MENU** / **QUIT** — MENU
+abandons the current run back to the start screen, QUIT closes the app (native builds only; a
+browser tab has no window for the app to close). On Android, the hardware/gesture back button
+follows the same hierarchy automatically: it closes whichever menu is open, then pauses an
+active run, then quits to the start screen, then exits the app.
+
+Every level's tube is one of 12 shapes (circle, box, star, diamond, spike, triangle, hexagon,
+cross, gear, figure-eight, plus two extra-wide shapes reserved for landscape/desktop), cycling
+as you clear levels.
+
+## Enemies
+
+| | Name | Points | Behavior |
+|---|---|---|---|
+| <img src="docs/images/enemy-talon.png" width="48" /> | **Talon** | 150 | Climbs a lane, then hunts you along the rim. |
+| <img src="docs/images/enemy-bulwark.png" width="48" /> | **Bulwark** | 100 | Splits into two Talons if it reaches the rim unshot. |
+| <img src="docs/images/enemy-lancer.png" width="48" /> | **Lancer** | 50 | Plants a permanent spike hazard in its lane while climbing, then sits at the rim as a stationary target. |
+| <img src="docs/images/enemy-warden.png" width="48" /> | **Warden** | 250 | Armored — takes two hits to destroy — then hunts like a Talon. |
+| <img src="docs/images/enemy-strider.png" width="48" /> | **Strider** | 175 | Shifts erratically between adjacent lanes while climbing, then hunts like a Talon once it reaches the rim. |
+
+## Power-ups
+
+Rare drops from direct kills (not zap kills):
+
+| | Name | Effect |
+|---|---|---|
+| <img src="docs/images/power-double-fire.png" width="48" /> | **Double Fire** | Faster fire rate and a higher bullet cap for 6 seconds. |
+| <img src="docs/images/power-bonus-zap.png" width="48" /> | **Bonus Zap** | +1 zap charge. |
+
+## Scoring & tactics
+
+- **Combo multiplier** — chaining kills within ~2.5 seconds builds a streak; every 3 kills steps
+  the multiplier up, capping at x5. Taking damage resets it. Zap kills don't build or break a
+  combo.
+- **Zap bank bonus** — zap clears every enemy on screen instantly but is limited per level;
+  any zaps left unused when you clear a level convert to bonus points instead of being
+  discarded.
+- **Difficulty** changes enemy speed, spawn pacing, starting lives, and zap allotment (see
+  below) — enemy composition itself doesn't change.
+
+## Game modes
+
+| Difficulty | Speed | Lives | Zaps/level |
+|---|---|---|---|
+| Casual | slower | 4 | 3 |
+| Classic | standard | 3 | 2 |
+| Insane | faster | 2 | 1 |
+
+**Daily Challenge** seeds every player with the same run for the day (always at Classic tuning),
+so scores are directly comparable — pick it from Settings.
+
+## Achievements
+
+12 local, on-device milestones (no account or network needed) covering first kills, depth of
+run, combo mastery, clearing a level unscathed or without spending a zap, destroying Wardens,
+collecting power-ups, high score thresholds, Insane-difficulty survival, and Daily Challenge
+streaks. Open **ACHIEVEMENTS** from the start screen to see the full list — locked entries stay
+hidden until unlocked.
+
+## Building from source
+
+### Prerequisites
+
+- Node.js 20+ and npm
+- Rust (stable) via [rustup](https://rustup.rs), with the `wasm32-unknown-unknown` target:
+  ```sh
+  rustup target add wasm32-unknown-unknown
+  ```
+- [`wasm-pack`](https://rustwasm.github.io/wasm-pack/): `cargo install wasm-pack`
+- [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS (system webview
+  libraries on Linux, etc.)
+- For an Android build specifically: Android Studio/SDK, an NDK, and `rustup target add
+  aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`
+
+```sh
+npm install
+```
+
+**Recommended IDE setup**: [VS Code](https://code.visualstudio.com/) +
+[Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) +
+[rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer).
+
+### Desktop (dev)
+
+```sh
+npm run tauri dev
+```
+
+### Desktop (release build — Linux `.deb`/`.rpm`/AppImage, or whatever your OS produces)
+
+```sh
+npm run tauri build
+```
+
+Bundles land under `src-tauri/target/release/bundle/`.
+
+### Android
+
+```sh
+npx tauri android init      # first time only, sets up gen/android
+npx tauri android build --target aarch64
+```
+
+Produces an APK/AAB under `src-tauri/gen/android/app/build/outputs/`. Install a debug build to a
+connected device with:
+
+```sh
+npx tauri android dev       # live-reload build + install, or:
+adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+```
+
+### Web (PWA)
+
+```sh
+npm run build       # outputs to dist/
+npm run preview     # serve the production build locally
+```
+
+`dist/` is a self-contained, installable PWA — deploy it to any static host.
+
+## Downloads
+
+No tagged releases have been published yet. CI currently builds a Windows bundle on every push
+to `main` as a **workflow artifact** (not a public Release) — see the
+[Actions tab](https://github.com/ChipCreates/arctron/actions/workflows/windows-build.yml) for
+the latest run and its downloadable artifact. Once a tagged release workflow publishes signed
+build outputs, per-platform download links will be added here.
+
+## Project layout
+
+- `engine/` — the Rust game engine (`tube.rs`/`entities.rs`/`game.rs`/`rng.rs` are plain,
+  natively-testable Rust; `lib.rs` is the only wasm-bindgen boundary). `cargo test` from inside
+  `engine/` runs the full unit-test suite.
+- `src/` — the React/TypeScript frontend: canvas rendering, HUD/overlays, input, and the
+  platform abstraction (storage/haptics/app-control) that splits Tauri-native vs. web behavior.
+- `src-tauri/` — the Tauri shell (desktop + Android).
+- `vortex.html` — the original single-file prototype this port is built from.
+- `PLAN.md` / `AGENTS.md` — implementation plan and contributor/agent guidelines.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

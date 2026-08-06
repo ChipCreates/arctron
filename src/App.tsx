@@ -4,6 +4,7 @@ import Hud from "./components/Hud";
 import StartScreen from "./components/StartScreen";
 import GameOverOverlay from "./components/GameOverOverlay";
 import PauseOverlay from "./components/PauseOverlay";
+import SettingsOverlay from "./components/SettingsOverlay";
 import TouchControls from "./components/TouchControls";
 import AchievementToast from "./components/AchievementToast";
 import AchievementsOverlay from "./components/AchievementsOverlay";
@@ -11,7 +12,7 @@ import HelpOverlay from "./components/HelpOverlay";
 import { STATE, type GameStateName } from "./engine/wasm";
 import { InputManager, isTouchDevice } from "./platform/input";
 import { ensureAudio, initMusicAutoplay, setMuted as setAudioMuted } from "./platform/audio";
-import { storage } from "./platform";
+import { storage, appControl } from "./platform";
 import { SAVE_KEY, DAILY_KEY, normalizeSaveData, type SaveData, type DifficultyKey, type DailyBestV1 } from "./platform/storage";
 import { todayDateKey, dailySeed } from "./platform/dailySeed";
 import {
@@ -50,6 +51,7 @@ function App() {
   const [difficulty, setDifficulty] = useState<DifficultyKey>("classic");
   const [dailyMode, setDailyMode] = useState(false);
   const [dailyBest, setDailyBest] = useState<number | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [showAchievements, setShowAchievements] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [unlockedAchievements, setUnlockedAchievements] = useState<Partial<Record<string, string>>>({});
@@ -199,6 +201,37 @@ function App() {
     canvasRef.current?.togglePause();
   }, []);
 
+  const handleQuitToMenu = useCallback(() => {
+    canvasRef.current?.quitToMenu();
+  }, []);
+
+  // Android hardware/gesture back button, routed through whichever overlay
+  // is currently on top: close it if one's open, otherwise pause (or, if
+  // already paused, quit to menu) during a run, otherwise quit the app from
+  // the start screen. Kept in a ref so the listener (registered once, since
+  // onBackButtonPress is an async plugin subscription) always sees fresh
+  // state without needing to re-subscribe on every render.
+  const handleBack = useCallback(() => {
+    if (showSettings) {
+      setShowSettings(false);
+    } else if (showAchievements) {
+      setShowAchievements(false);
+    } else if (showHelp) {
+      setShowHelp(false);
+    } else if (gameState === STATE.PLAY) {
+      if (paused) handleQuitToMenu();
+      else handleTogglePause();
+    } else if (gameState === STATE.START) {
+      appControl.quit();
+    }
+  }, [showSettings, showAchievements, showHelp, gameState, paused, handleQuitToMenu, handleTogglePause]);
+  const handleBackRef = useRef(handleBack);
+  handleBackRef.current = handleBack;
+
+  useEffect(() => {
+    return appControl.onBackButton(() => handleBackRef.current());
+  }, []);
+
   return (
     <div id="stage">
       <GameCanvas
@@ -226,18 +259,28 @@ function App() {
       />
       <AchievementToast unlockedIds={pendingUnlocks} />
       {isTouch && <TouchControls inputManager={inputManagerRef.current} />}
-      {gameState === STATE.START && !showAchievements && !showHelp && (
+      {gameState === STATE.START && !showSettings && !showAchievements && !showHelp && (
         <StartScreen
           onStart={handleStart}
           lastScore={lastScore}
           bestScore={highScores[difficulty]}
-          dailyBest={dailyBest}
+          difficulty={difficulty}
+          dailyMode={dailyMode}
+          onOpenSettings={() => setShowSettings(true)}
+          onOpenAchievements={() => setShowAchievements(true)}
+          onOpenHelp={() => setShowHelp(true)}
+        />
+      )}
+      {showSettings && (
+        <SettingsOverlay
           difficulty={difficulty}
           onDifficultyChange={handleDifficultyChange}
           dailyMode={dailyMode}
           onDailyModeChange={handleDailyModeChange}
-          onOpenAchievements={() => setShowAchievements(true)}
-          onOpenHelp={() => setShowHelp(true)}
+          dailyBest={dailyBest}
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          onClose={() => setShowSettings(false)}
         />
       )}
       {showAchievements && (
@@ -245,7 +288,13 @@ function App() {
       )}
       {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
       {gameState === STATE.OVER && <GameOverOverlay score={hud.score} onRetry={handleStart} />}
-      {paused && gameState === STATE.PLAY && <PauseOverlay onResume={handleTogglePause} />}
+      {paused && gameState === STATE.PLAY && (
+        <PauseOverlay
+          onResume={handleTogglePause}
+          onQuitToMenu={handleQuitToMenu}
+          onQuitApp={appControl.canQuit ? appControl.quit : null}
+        />
+      )}
     </div>
   );
 }

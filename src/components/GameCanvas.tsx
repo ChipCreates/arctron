@@ -17,6 +17,7 @@ export interface StartOptions {
 export interface GameCanvasHandle {
   requestStart: (opts: StartOptions) => void;
   togglePause: () => void;
+  quitToMenu: () => void;
 }
 
 export interface HudSnapshot {
@@ -83,6 +84,14 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
     },
     togglePause() {
       setPausedRef.current(!pausedRef.current);
+    },
+    quitToMenu() {
+      const { w, h, isTouch } = viewportRef.current;
+      worldRef.current?.quit_to_menu(w, h, isTouch);
+      // quit_to_menu() drops the world back to STATE.START synchronously;
+      // unpause too, so a paused-then-quit run doesn't leave the start
+      // screen's music/stars frozen behind the (now-hidden) pause overlay.
+      setPausedRef.current(false);
     },
   }));
 

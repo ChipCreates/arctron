@@ -157,24 +157,49 @@ canvas {
   color: var(--neon-cyan);
   z-index: 10;
   background: rgba(0, 0, 0, 0.55);
+  /* The logo below is large enough that, combined with the rest of the
+     start screen's stacked content, a short viewport (landscape phone,
+     small desktop window) can exceed the screen height — scroll rather
+     than clip/overlap. */
+  overflow-y: auto;
+  padding: 16px 0;
+  box-sizing: border-box;
 }
 
 .start-logo {
-  width: min(30vw, 140px);
-  height: min(30vw, 140px);
+  /* Splash artwork, not a small icon badge — sized to be the dominant
+     visual on the screen, not a mark next to the title. Same formula on
+     both axes (rather than a separate max-height) so it always stays
+     square regardless of which constraint binds. */
+  width: min(70vw, 40vh, 340px);
+  height: min(70vw, 40vh, 340px);
   /* The source art's background is opaque black (matching --bg exactly) and
      already has its own glow baked into the raster — a CSS drop-shadow here
      would trace the image's square bounds, not the ring, and look like a
      boxed-in tile instead of a floating mark. */
-  margin-bottom: 4px;
+  margin-bottom: -8px;
 }
 
+/* General page-header size (Achievements, Help, Paused, Game Over) — sized
+   for the longest current title ("Achievements", no spaces to wrap on) to
+   stay inside a narrow phone's width. The brand wordmark on the start
+   screen gets its own larger treatment below. overflow-wrap/max-width are
+   a safety net for any future longer single-word title: wrap rather than
+   overflow past the screen edge, which `body`'s `overflow: hidden` would
+   otherwise clip outright instead of letting it scroll into view. */
 #overlay h1 {
-  font-size: min(14vw, 72px);
-  letter-spacing: 10px;
+  font-size: min(9vw, 48px);
+  letter-spacing: 5px;
   margin: 0 0 8px;
   color: var(--neon-mag);
   text-shadow: 0 0 12px var(--neon-mag), 0 0 28px var(--neon-mag);
+  overflow-wrap: break-word;
+  max-width: 92vw;
+}
+
+#overlay h1.brand-title {
+  font-size: min(14vw, 72px);
+  letter-spacing: 10px;
 }
 
 #overlay p {
@@ -226,7 +251,10 @@ canvas {
 
 .start-menu-row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+  margin-top: 14px;
 }
 
 .daily-toggle.active {
