@@ -129,6 +129,7 @@ function drawEnemy(
   size: number,
   typeCode: number,
   colorHex: string,
+  damaged: boolean,
 ): void {
   ctx.save();
   ctx.translate(x, y);
@@ -137,6 +138,7 @@ function drawEnemy(
   ctx.shadowColor = colorHex;
   ctx.shadowBlur = 10;
   ctx.lineWidth = 2;
+  if (damaged) ctx.globalAlpha = 0.5;
   ctx.beginPath();
   if (typeCode === 0) {
     // talon
@@ -150,13 +152,66 @@ function drawEnemy(
     // bulwark
     ctx.rect(-size * 0.8, -size * 0.8, size * 1.6, size * 1.6);
     ctx.stroke();
-  } else {
+  } else if (typeCode === 2) {
     // lancer
     ctx.moveTo(0, -size);
     ctx.lineTo(size * 0.7, size * 0.7);
     ctx.lineTo(-size * 0.7, size * 0.7);
     ctx.closePath();
     ctx.stroke();
+  } else {
+    // warden — filled hexagon, armored look, distinct from the stroked-only shapes above
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+      const px = Math.cos(a) * size * 0.9;
+      const py = Math.sin(a) * size * 0.9;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPowerUp(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  typeCode: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  if (typeCode === 0) {
+    // double fire — concentric cyan circles
+    ctx.strokeStyle = '#4dfcff';
+    ctx.shadowColor = '#4dfcff';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.85, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    // bonus zap — magenta bolt, matches the zap-flash color
+    ctx.strokeStyle = '#ff2fd6';
+    ctx.fillStyle = '#ff2fd6';
+    ctx.shadowColor = '#ff2fd6';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.2, -size);
+    ctx.lineTo(size * 0.3, -size * 0.15);
+    ctx.lineTo(-size * 0.05, -size * 0.15);
+    ctx.lineTo(size * 0.2, size);
+    ctx.lineTo(-size * 0.3, size * 0.15);
+    ctx.lineTo(size * 0.05, size * 0.15);
+    ctx.closePath();
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -315,9 +370,17 @@ export function render(world: World, ctx: CanvasRenderingContext2D, viewport: Re
 
   // enemies
   const enX = world.enemy_xs(), enY = world.enemy_ys(), enSize = world.enemy_sizes();
-  const enType = world.enemy_types(), enColor = world.enemy_colors();
+  const enType = world.enemy_types(), enColor = world.enemy_colors(), enHp = world.enemy_hp();
   for (let i = 0; i < enX.length; i++) {
-    drawEnemy(ctx, enX[i], enY[i], enSize[i], enType[i], toHex(enColor[i]));
+    const damaged = enType[i] === 3 && enHp[i] < 2;
+    drawEnemy(ctx, enX[i], enY[i], enSize[i], enType[i], toHex(enColor[i]), damaged);
+  }
+
+  // power-ups
+  const puX = world.power_up_xs(), puY = world.power_up_ys();
+  const puSize = world.power_up_sizes(), puType = world.power_up_types();
+  for (let i = 0; i < puX.length; i++) {
+    drawPowerUp(ctx, puX[i], puY[i], puSize[i], puType[i]);
   }
 
   // bullets

@@ -20,6 +20,7 @@ pub enum EnemyType {
     Talon,
     Bulwark,
     Lancer,
+    Warden,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,57 @@ pub enum EnemyState {
     Climb,
     Rim,
     Planted,
+}
+
+/// Difficulty selected on the start screen. `Classic` reproduces the
+/// original single-tier tuning exactly (see `tuning()`), so it's the safe
+/// default and existing behavior is a strict subset of this enum's range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Difficulty {
+    Casual,
+    #[default]
+    Classic,
+    Insane,
+}
+
+pub struct DifficultyTuning {
+    pub speed_mul: f32,
+    pub spawn_interval_base: f32,
+    pub spawn_interval_level_mul: f32,
+    pub spawn_interval_floor: f32,
+    pub starting_lives: i32,
+    pub zap_base: u32,
+}
+
+impl Difficulty {
+    pub fn tuning(self) -> DifficultyTuning {
+        match self {
+            Difficulty::Casual => DifficultyTuning {
+                speed_mul: 0.8,
+                spawn_interval_base: 1.55,
+                spawn_interval_level_mul: 0.05,
+                spawn_interval_floor: 0.6,
+                starting_lives: 4,
+                zap_base: 3,
+            },
+            Difficulty::Classic => DifficultyTuning {
+                speed_mul: 1.0,
+                spawn_interval_base: 1.4,
+                spawn_interval_level_mul: 0.06,
+                spawn_interval_floor: 0.45,
+                starting_lives: 3,
+                zap_base: 2,
+            },
+            Difficulty::Insane => DifficultyTuning {
+                speed_mul: 1.35,
+                spawn_interval_base: 1.25,
+                spawn_interval_level_mul: 0.07,
+                spawn_interval_floor: 0.35,
+                starting_lives: 2,
+                zap_base: 1,
+            },
+        }
+    }
 }
 
 /// Colors cross the wasm-bindgen boundary as packed 0xRRGGBB values (see
@@ -38,10 +90,11 @@ pub enum ColorKind {
     Magenta, // talon
     Green,   // bulwark
     Amber,   // lancer / spikes
+    Violet,  // warden
     // Bullets are white, but that color is a TS-side rendering literal
     // (never part of game state, same as in the original prototype), so
     // this variant currently has no Rust construction site. Kept for the
-    // enum's documented completeness — the full 5-color palette used
+    // enum's documented completeness — the full color palette used
     // anywhere in the game — not dead in the sense of being unreachable.
     #[allow(dead_code)]
     White,
@@ -54,6 +107,7 @@ impl ColorKind {
             ColorKind::Magenta => 0xff2fd6,
             ColorKind::Green => 0x59ff8f,
             ColorKind::Amber => 0xffb020,
+            ColorKind::Violet => 0xb26bff,
             ColorKind::White => 0xffffff,
         }
     }
@@ -77,6 +131,7 @@ pub struct Enemy {
     pub flip_timer: f32,
     pub color: ColorKind,
     pub dead: bool,
+    pub hp: i32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -111,9 +166,29 @@ pub struct Star {
     pub a: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerUpKind {
+    DoubleFire,
+    BonusZap,
+}
+
+/// A rare kill-drop, climbing the same z/lane/speed path an enemy does —
+/// but a pickup left uncollected at the rim is simply lost, not planted or
+/// hunting (no state machine needed).
+#[derive(Debug, Clone, Copy)]
+pub struct PowerUp {
+    pub kind: PowerUpKind,
+    pub lane: u32,
+    pub z: f32,
+    pub speed: f32,
+    pub dead: bool,
+}
+
 /// Fired by `tick()` in place of the prototype's direct `sfx.*()` calls, so
 /// the engine stays audio-free — the JS side drains this queue each frame
-/// and plays the corresponding sound (Phase 4).
+/// and plays the corresponding sound (Phase 4). New variants are appended
+/// at the end only — `audio.ts`'s EVENT_NAMES is order-coupled to these
+/// discriminants via `World::take_events()`'s `as u8` cast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineEvent {
     Fire,
@@ -122,6 +197,7 @@ pub enum EngineEvent {
     Death,
     Zap,
     Level,
+    PowerUp,
 }
 
 /// Sampled once per real frame by the caller (`World::set_input`) from
@@ -142,6 +218,7 @@ pub struct EngineInput {
 
 pub struct GameState {
     pub state: GameStateName,
+    pub difficulty: Difficulty,
     pub score: u32,
     pub lives: i32,
     pub level: u32,
@@ -177,15 +254,29 @@ pub struct GameState {
     pub events: Vec<EngineEvent>,
     pub rng: Rng,
     pub input: EngineInput,
+    // Kill-streak multiplier state — combo_kills resets to 0 either when
+    // combo_timer runs out (no kill for COMBO_WINDOW seconds) or the player
+    // takes real damage; see game.rs.
+    pub combo_kills: u32,
+    pub combo_timer: f32,
+    pub power_ups: Vec<PowerUp>,
+    pub double_fire_t: f32,
+    // Per-run counters read by the achievement tracker (src/platform/
+    // achievements.ts) at game-over — the generic Hit/PowerUp events don't
+    // carry enemy/pickup type, so these can't be reconstructed from the
+    // event stream alone.
+    pub wardens_killed_this_run: u32,
+    pub power_ups_collected_this_run: u32,
 }
 
-pub fn new_game(seed: u64) -> GameState {
+pub fn new_game(seed: u64, difficulty: Difficulty) -> GameState {
     GameState {
         state: GameStateName::Start,
+        difficulty,
         score: 0,
-        lives: 3,
+        lives: difficulty.tuning().starting_lives,
         level: 1,
-        zaps: 2,
+        zaps: difficulty.tuning().zap_base,
         tube: None,
         player: Player {
             lane: 0,
@@ -215,6 +306,12 @@ pub fn new_game(seed: u64) -> GameState {
         events: Vec::new(),
         rng: Rng::new(seed),
         input: EngineInput::default(),
+        combo_kills: 0,
+        combo_timer: 0.0,
+        power_ups: Vec::new(),
+        double_fire_t: 0.0,
+        wardens_killed_this_run: 0,
+        power_ups_collected_this_run: 0,
     }
 }
 
@@ -240,14 +337,17 @@ pub fn setup_level(g: &mut GameState, viewport: Viewport, n: Option<u32>) {
     g.spikes = vec![None; seg_count as usize];
     g.enemies.clear();
     g.bullets.clear();
+    g.power_ups.clear();
     g.player.lane = 0;
     g.player.f_lane = 0.0;
     g.player.invuln = 1.2;
-    g.zaps = 2;
+    let tuning = g.difficulty.tuning();
+    g.zaps = tuning.zap_base;
     g.kills_this_level = 0;
     g.kills_needed = 12 + g.level * 2;
     g.spawn_timer = 0.6;
-    g.spawn_interval = (1.4 - g.level as f32 * 0.06).max(0.45);
+    g.spawn_interval = (tuning.spawn_interval_base - g.level as f32 * tuning.spawn_interval_level_mul)
+        .max(tuning.spawn_interval_floor);
 }
 
 // User-directed difficulty tuning: the original's climb speed (matched
@@ -265,22 +365,34 @@ pub fn spawn_enemy(g: &mut GameState) {
     };
     let lane = (g.rng.next_f32() * n as f32) as u32;
     let roll = g.rng.next_f32();
+    // Warden band (10% weight, carved from Talon's default share) only
+    // opens up from level 3 on — enemy *composition* otherwise stays fixed
+    // across the whole game.
     let kind = if roll < 0.18 {
         EnemyType::Bulwark
     } else if roll < 0.34 && g.level > 1 {
         EnemyType::Lancer
+    } else if roll < 0.44 && g.level >= 3 {
+        EnemyType::Warden
     } else {
         EnemyType::Talon
     };
     let speed = (0.16 + g.level as f32 * 0.012)
-        * (if kind == EnemyType::Bulwark { 0.7 } else { 1.0 })
+        * (match kind {
+            EnemyType::Bulwark => 0.7,
+            EnemyType::Warden => 0.55,
+            _ => 1.0,
+        })
         * (0.9 + g.rng.next_f32() * 0.3)
-        * ENEMY_SPEED_MUL;
+        * ENEMY_SPEED_MUL
+        * g.difficulty.tuning().speed_mul;
     let color = match kind {
         EnemyType::Talon => ColorKind::Magenta,
         EnemyType::Bulwark => ColorKind::Green,
         EnemyType::Lancer => ColorKind::Amber,
+        EnemyType::Warden => ColorKind::Violet,
     };
+    let hp = if kind == EnemyType::Warden { 2 } else { 1 };
     g.enemies.push(Enemy {
         kind,
         lane,
@@ -290,6 +402,7 @@ pub fn spawn_enemy(g: &mut GameState) {
         flip_timer: 0.35 + g.rng.next_f32() * 0.2,
         color,
         dead: false,
+        hp,
     });
     g.events.push(EngineEvent::Spawn);
 }

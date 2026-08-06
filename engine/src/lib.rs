@@ -16,7 +16,7 @@ mod game;
 mod rng;
 mod tube;
 
-use entities::{ColorKind, EngineInput, EnemyType, GameState, GameStateName};
+use entities::{ColorKind, Difficulty, EngineInput, EnemyType, GameState, GameStateName};
 use tube::{Point, Tube, Viewport};
 use wasm_bindgen::prelude::*;
 
@@ -38,6 +38,36 @@ fn enemy_type_code(t: EnemyType) -> u8 {
         EnemyType::Talon => 0,
         EnemyType::Bulwark => 1,
         EnemyType::Lancer => 2,
+        EnemyType::Warden => 3,
+    }
+}
+
+fn power_up_type_code(k: entities::PowerUpKind) -> u8 {
+    match k {
+        entities::PowerUpKind::DoubleFire => 0,
+        entities::PowerUpKind::BonusZap => 1,
+    }
+}
+
+/// Shared by `enemy_sizes()` and `power_up_sizes()` — both grow slightly as
+/// they climb toward the rim (z: 1 = far/center, 0 = near/rim).
+fn depth_size(z: f32) -> f32 {
+    12.0 + (1.0 - z) * 10.0
+}
+
+fn difficulty_from_code(code: u8) -> Difficulty {
+    match code {
+        0 => Difficulty::Casual,
+        2 => Difficulty::Insane,
+        _ => Difficulty::Classic,
+    }
+}
+
+fn difficulty_code(d: Difficulty) -> u8 {
+    match d {
+        Difficulty::Casual => 0,
+        Difficulty::Classic => 1,
+        Difficulty::Insane => 2,
     }
 }
 
@@ -116,7 +146,7 @@ impl World {
     #[wasm_bindgen(constructor)]
     pub fn new(seed: f64) -> World {
         World {
-            state: entities::new_game(seed as u64),
+            state: entities::new_game(seed as u64, Difficulty::default()),
         }
     }
 
@@ -128,13 +158,18 @@ impl World {
         entities::init_stars(&mut self.state, viewport(w, h, is_touch));
     }
 
-    pub fn start_game(&mut self, w: f32, h: f32, is_touch: bool) {
-        self.state = game::start_game(
-            // Reseed from the current rng so a retry-after-game-over isn't
-            // deterministically identical to the run that just ended.
-            self.state.rng.next_f32().to_bits() as u64,
-            viewport(w, h, is_touch),
-        );
+    // `seed` is a sentinel-based override: 0 means "no override, reseed live
+    // from the running rng" (the original retry behavior — a retry-after-
+    // game-over isn't deterministically identical to the run that just
+    // ended); any value > 0 (e.g. the daily-challenge date hash, which is
+    // constructed to always be >= 1) pins the run's RNG deterministically.
+    pub fn start_game(&mut self, w: f32, h: f32, is_touch: bool, difficulty: u8, seed: f64) {
+        let seed_u64 = if seed > 0.0 {
+            seed as u64
+        } else {
+            self.state.rng.next_f32().to_bits() as u64
+        };
+        self.state = game::start_game(seed_u64, viewport(w, h, is_touch), difficulty_from_code(difficulty));
     }
 
     pub fn set_input(&mut self, dir: i8, f_lane_delta: f32, firing: bool, zap_queued: bool) {
@@ -169,6 +204,15 @@ impl World {
     }
     pub fn zaps(&self) -> u32 {
         self.state.zaps
+    }
+    pub fn difficulty(&self) -> u8 {
+        difficulty_code(self.state.difficulty)
+    }
+    pub fn kills_this_level(&self) -> u32 {
+        self.state.kills_this_level
+    }
+    pub fn kills_needed(&self) -> u32 {
+        self.state.kills_needed
     }
     pub fn trans_timer(&self) -> f32 {
         self.state.trans_timer
@@ -370,11 +414,7 @@ impl World {
             .collect()
     }
     pub fn enemy_sizes(&self) -> Vec<f32> {
-        self.state
-            .enemies
-            .iter()
-            .map(|e| 12.0 + (1.0 - e.z) * 10.0)
-            .collect()
+        self.state.enemies.iter().map(|e| depth_size(e.z)).collect()
     }
     pub fn enemy_types(&self) -> Vec<u8> {
         self.state
@@ -389,6 +429,69 @@ impl World {
             .iter()
             .map(|e| color_rgb(e.color))
             .collect()
+    }
+    /// Parallel to the getters above — used by the renderer to dim a
+    /// damaged (hp < max) Warden without a separate sprite.
+    pub fn enemy_hp(&self) -> Vec<u8> {
+        self.state.enemies.iter().map(|e| e.hp.max(0) as u8).collect()
+    }
+
+    // ---- power-ups ----
+
+    pub fn power_up_xs(&self) -> Vec<f32> {
+        let Some(tube) = self.state.tube else {
+            return Vec::new();
+        };
+        self.state
+            .power_ups
+            .iter()
+            .map(|p| tube.lane_mid(p.lane as f32, p.z).x)
+            .collect()
+    }
+    pub fn power_up_ys(&self) -> Vec<f32> {
+        let Some(tube) = self.state.tube else {
+            return Vec::new();
+        };
+        self.state
+            .power_ups
+            .iter()
+            .map(|p| tube.lane_mid(p.lane as f32, p.z).y)
+            .collect()
+    }
+    pub fn power_up_types(&self) -> Vec<u8> {
+        self.state
+            .power_ups
+            .iter()
+            .map(|p| power_up_type_code(p.kind))
+            .collect()
+    }
+    pub fn power_up_sizes(&self) -> Vec<f32> {
+        self.state.power_ups.iter().map(|p| depth_size(p.z)).collect()
+    }
+    pub fn double_fire_t(&self) -> f32 {
+        self.state.double_fire_t
+    }
+
+    // ---- combo ----
+
+    pub fn combo_kills(&self) -> u32 {
+        self.state.combo_kills
+    }
+    pub fn combo_multiplier(&self) -> u32 {
+        if self.state.combo_kills == 0 {
+            1
+        } else {
+            (1 + (self.state.combo_kills - 1) / 3).min(5)
+        }
+    }
+
+    // ---- run counters (read by the achievement tracker at game-over) ----
+
+    pub fn wardens_killed_this_run(&self) -> u32 {
+        self.state.wardens_killed_this_run
+    }
+    pub fn power_ups_collected_this_run(&self) -> u32 {
+        self.state.power_ups_collected_this_run
     }
 
     // ---- bullets (trail line endpoints) ----

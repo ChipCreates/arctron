@@ -4,9 +4,18 @@ import { render } from '../engine/render';
 import { isTouchDevice, type InputManager } from '../platform/input';
 import { drainEvents, containsHitEvent } from '../platform/audio';
 import { haptics } from '../platform';
+import { recordEvents, recordTick, resetLevelTrackers, type AchievementId } from '../platform/achievements';
+
+// difficulty matches Rust's difficulty_from_code (0=Casual, 1=Classic, 2=Insane).
+// seed: 0 = "no override" (reseed live from the running rng, the original
+// retry behavior); any value > 0 pins the run deterministically (daily challenge).
+export interface StartOptions {
+  difficulty: 0 | 1 | 2;
+  seed: number;
+}
 
 export interface GameCanvasHandle {
-  requestStart: () => void;
+  requestStart: (opts: StartOptions) => void;
   togglePause: () => void;
 }
 
@@ -15,6 +24,13 @@ export interface HudSnapshot {
   level: number;
   zaps: number;
   lives: number;
+  killsThisLevel: number;
+  killsNeeded: number;
+  comboKills: number;
+  comboMultiplier: number;
+  doubleFireT: number;
+  wardensKilledThisRun: number;
+  powerUpsCollectedThisRun: number;
 }
 
 interface GameCanvasProps {
@@ -22,6 +38,8 @@ interface GameCanvasProps {
   onGameState: (state: GameStateName) => void;
   onPauseChange: (paused: boolean) => void;
   inputManager: InputManager;
+  startOptions: StartOptions;
+  onAchievementUnlock: (ids: AchievementId[]) => void;
 }
 
 // Baked-in fixed simulation step, mirroring engine/src/game.rs's FIXED_DT.
@@ -42,7 +60,7 @@ interface Viewport {
 }
 
 const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { onHud, onGameState, onPauseChange, inputManager },
+  { onHud, onGameState, onPauseChange, inputManager, startOptions, onAchievementUnlock },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -52,11 +70,16 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
   // vars on resume); the imperative handle just reads/calls through these.
   const pausedRef = useRef(false);
   const setPausedRef = useRef<(next: boolean) => void>(() => {});
+  // Read by the fire/start-key path (onActivate, below) which is a closure
+  // set up once per effect mount and so can't receive fresh args per
+  // keystroke — the current start selection reaches it via this ref instead.
+  const startOptionsRef = useRef(startOptions);
+  startOptionsRef.current = startOptions;
 
   useImperativeHandle(ref, () => ({
-    requestStart() {
+    requestStart(opts: StartOptions) {
       const { w, h, isTouch } = viewportRef.current;
-      worldRef.current?.start_game(w, h, isTouch);
+      worldRef.current?.start_game(w, h, isTouch, opts.difficulty, opts.seed);
     },
     togglePause() {
       setPausedRef.current(!pausedRef.current);
@@ -94,7 +117,8 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       const s = world ? stateName(world.state()) : null;
       if (world && (s === STATE.START || s === STATE.OVER)) {
         const { w, h, isTouch: touch } = viewportRef.current;
-        world.start_game(w, h, touch);
+        const opts = startOptionsRef.current;
+        world.start_game(w, h, touch, opts.difficulty, opts.seed);
       }
     }
     // Pause (Phase 5, new — not in the original). Gated to only take effect
@@ -171,6 +195,7 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
           if (events.length > 0) {
             drainEvents(events, haptics);
             if (containsHitEvent(events)) hitStopUntil = now + HIT_STOP_MS;
+            onAchievementUnlock(recordEvents(events));
           }
         }
 
@@ -181,6 +206,10 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
         if (stateChanged) {
           lastState = currentState;
           onGameState(currentState);
+          // Covers both a fresh run (Start/Over -> Play) and every
+          // subsequent level (Trans -> Play) — the latter is a harmless
+          // no-op re-reset since Level events already reset these trackers.
+          if (currentState === STATE.PLAY) resetLevelTrackers();
         }
 
         hudAccum += frameDt;
@@ -188,7 +217,21 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
         // so e.g. the game-over overlay never shows a stale pre-death score
         if (stateChanged || hudAccum >= 0.1) {
           hudAccum = 0;
-          onHud({ score: w.score(), level: w.level(), zaps: w.zaps(), lives: w.lives() });
+          const comboMultiplier = w.combo_multiplier();
+          onHud({
+            score: w.score(),
+            level: w.level(),
+            zaps: w.zaps(),
+            lives: w.lives(),
+            killsThisLevel: w.kills_this_level(),
+            killsNeeded: w.kills_needed(),
+            comboKills: w.combo_kills(),
+            comboMultiplier,
+            doubleFireT: w.double_fire_t(),
+            wardensKilledThisRun: w.wardens_killed_this_run(),
+            powerUpsCollectedThisRun: w.power_ups_collected_this_run(),
+          });
+          onAchievementUnlock(recordTick(comboMultiplier));
         }
       }
       raf = requestAnimationFrame(loop);
@@ -205,7 +248,7 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       worldRef.current?.free();
       worldRef.current = null;
     };
-  }, [onHud, onGameState, onPauseChange, inputManager]);
+  }, [onHud, onGameState, onPauseChange, inputManager, onAchievementUnlock]);
 
   return <canvas ref={canvasRef} id="c" />;
 });

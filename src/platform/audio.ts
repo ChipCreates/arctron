@@ -5,7 +5,7 @@
 // design.
 import type { ImpactStyle, PlatformHaptics } from './haptics';
 
-const EVENT_NAMES = ['fire', 'hit', 'spawn', 'death', 'zap', 'level'] as const;
+const EVENT_NAMES = ['fire', 'hit', 'spawn', 'death', 'zap', 'level', 'powerup'] as const;
 type EventName = (typeof EVENT_NAMES)[number];
 
 const MUSIC_SRC = '/sounds/music/background-music.mp3';
@@ -121,6 +121,7 @@ const sfx: Record<EventName, () => void> = {
   death: () => beep(220, 0.5, 'sawtooth', 0.18, 40),
   zap: () => beep(1200, 0.35, 'sawtooth', 0.2, 80),
   level: () => beep(500, 0.6, 'triangle', 0.15, 900),
+  powerup: () => beep(900, 0.12, 'sine', 0.1, 1400),
 };
 
 // Haptics is new (not in the original), but reuses this same event drain —
@@ -129,6 +130,7 @@ const HAPTICS_FOR_EVENT: Partial<Record<EventName, ImpactStyle>> = {
   hit: 'light',
   death: 'heavy',
   zap: 'medium',
+  powerup: 'light',
 };
 
 // `codes` matches engine/src/entities.rs's EngineEvent discriminant order

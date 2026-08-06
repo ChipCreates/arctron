@@ -6,8 +6,8 @@
 // The 7 behaviors from the original brief that must be preserved exactly
 // are called out inline at the point they're implemented, below.
 use crate::entities::{
-    setup_level, spawn_enemy, ColorKind, EngineInput, Enemy, EnemyState, EnemyType, EngineEvent,
-    GameState, GameStateName, Particle,
+    setup_level, spawn_enemy, ColorKind, Difficulty, EngineInput, Enemy, EnemyState, EnemyType,
+    EngineEvent, GameState, GameStateName, Particle, PowerUp, PowerUpKind,
 };
 use crate::tube::{Point, Shape, Tube, Viewport, SHAPES};
 
@@ -22,8 +22,30 @@ pub const FIXED_DT: f32 = 1.0 / 60.0;
 /// see entities.rs).
 const HIT_FLASH_DUR: f32 = 0.08;
 
-pub fn start_game(seed: u64, viewport: Viewport) -> GameState {
-    let mut g = crate::entities::new_game(seed);
+/// Score awarded per unused zap when a level completes — leftover zaps
+/// used to be silently discarded on every level reset, so there was no
+/// cost to panic-zapping the instant things got hairy. Banking them turns
+/// "zap now or hold" into an actual decision. ~10x a spike-hit's value
+/// (5 pts): meaningful, but not a dominant scoring strategy on its own.
+const ZAP_BANK_BONUS: u32 = 50;
+
+/// Seconds since the last direct-bullet kill before the combo streak
+/// resets. Long enough to chain across normal fire-rate gaps, short enough
+/// that idling/turtling still costs the multiplier.
+const COMBO_WINDOW: f32 = 2.5;
+/// Kills per multiplier step (1x, 2x, 3x... capped at COMBO_MULT_CAP).
+const COMBO_STEP: u32 = 3;
+const COMBO_MULT_CAP: u32 = 5;
+
+/// Chance a direct-bullet kill drops a power-up. Zap kills never roll this
+/// — same reasoning as combo exclusion: an escape valve isn't a skill
+/// expression that should be rewarded.
+const POWERUP_DROP_CHANCE: f32 = 0.04;
+const POWERUP_SPEED: f32 = 0.12;
+const DOUBLE_FIRE_DUR: f32 = 6.0;
+
+pub fn start_game(seed: u64, viewport: Viewport, difficulty: Difficulty) -> GameState {
+    let mut g = crate::entities::new_game(seed, difficulty);
     crate::entities::init_stars(&mut g, viewport);
     setup_level(&mut g, viewport, Some(12));
     g.state = GameStateName::Play;
@@ -38,8 +60,9 @@ fn try_fire(g: &mut GameState) {
     if g.player.dead {
         return;
     }
-    if g.bullets.len() >= 4 {
-        return; // limit like the original
+    let cap = if g.double_fire_t > 0.0 { 8 } else { 4 };
+    if g.bullets.len() >= cap {
+        return; // limit like the original (doubled while double-fire is active)
     }
     g.bullets.push(crate::entities::Bullet {
         lane: g.player.lane,
@@ -54,7 +77,9 @@ fn try_fire_throttled(g: &mut GameState, dt: f32) {
     g.fire_accum -= dt;
     if g.fire_accum <= 0.0 {
         try_fire(g);
-        g.fire_accum = 0.14;
+        // Raised together with try_fire's cap above so the higher cap is
+        // actually reachable while double-fire is active.
+        g.fire_accum = if g.double_fire_t > 0.0 { 0.07 } else { 0.14 };
     }
 }
 
@@ -111,6 +136,8 @@ fn kill_player(g: &mut GameState, tube: Tube) {
     g.player.dead = true;
     g.lives -= 1;
     g.shake_t = 0.4;
+    g.combo_kills = 0;
+    g.combo_timer = 0.0;
     g.events.push(EngineEvent::Death);
     let pos = tube.lane_mid(g.player.lane as f32, 0.0);
     spawn_burst(g, pos, ColorKind::Cyan, 22);
@@ -155,6 +182,15 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
     }
     if g.player.invuln > 0.0 {
         g.player.invuln = (g.player.invuln - dt).max(0.0);
+    }
+    if g.combo_timer > 0.0 {
+        g.combo_timer = (g.combo_timer - dt).max(0.0);
+        if g.combo_timer == 0.0 {
+            g.combo_kills = 0;
+        }
+    }
+    if g.double_fire_t > 0.0 {
+        g.double_fire_t = (g.double_fire_t - dt).max(0.0);
     }
 
     // respawn timer — replaces the prototype's setTimeout in killPlayer(); the
@@ -291,6 +327,7 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
                                 flip_timer: 0.3,
                                 color: ColorKind::Magenta,
                                 dead: false,
+                                hp: 1,
                             });
                             g.enemies.push(Enemy {
                                 kind: EnemyType::Talon,
@@ -301,6 +338,7 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
                                 flip_timer: 0.3,
                                 color: ColorKind::Magenta,
                                 dead: false,
+                                hp: 1,
                             });
                         }
                         EnemyType::Lancer => {
@@ -309,7 +347,11 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
                             // the level can't complete around it
                             g.enemies[i].state = EnemyState::Planted;
                         }
-                        EnemyType::Talon => {
+                        // Warden joins the rim-hunt like Talon (not the
+                        // passive Lancer-plant) — a half-killed Warden
+                        // should stay a threat, matching its "tanky
+                        // front-liner" identity.
+                        EnemyType::Talon | EnemyType::Warden => {
                             g.enemies[i].state = EnemyState::Rim;
                             g.enemies[i].flip_timer = 0.35;
                         }
@@ -358,23 +400,43 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
     // only the actual mutation/particle-spawn is deferred to a second pass
     // to satisfy the borrow checker.
     let mut bullet_dead = vec![false; g.bullets.len()];
-    let mut enemy_dead = vec![false; g.enemies.len()];
-    let mut hits: Vec<(Point, ColorKind, u32)> = Vec::new();
+    let mut local_hp: Vec<i32> = g.enemies.iter().map(|e| e.hp).collect();
+    // pos, color, pts, lane, kind — lane feeds #4b's power-up drop-roll,
+    // kind credits Warden kills to the run counter achievements reads.
+    let mut hits: Vec<(Point, ColorKind, u32, u32, EnemyType)> = Vec::new();
+    let mut damaged: Vec<usize> = Vec::new();
     for (bi, b) in g.bullets.iter().enumerate() {
         for (ei, en) in g.enemies.iter().enumerate() {
-            if bullet_dead[bi] || enemy_dead[ei] {
+            if bullet_dead[bi] || local_hp[ei] <= 0 {
                 continue;
             }
             if b.lane == en.lane && (b.z - en.z).abs() < 0.06 {
-                enemy_dead[ei] = true;
                 bullet_dead[bi] = true;
-                let pts = match en.kind {
-                    EnemyType::Talon => 150,
-                    EnemyType::Bulwark => 100,
-                    EnemyType::Lancer => 50,
-                };
-                hits.push((tube.lane_mid(en.lane as f32, en.z), en.color, pts));
+                local_hp[ei] -= 1;
+                if local_hp[ei] <= 0 {
+                    let pts = match en.kind {
+                        EnemyType::Talon => 150,
+                        EnemyType::Bulwark => 100,
+                        EnemyType::Lancer => 50,
+                        EnemyType::Warden => 250,
+                    };
+                    hits.push((
+                        tube.lane_mid(en.lane as f32, en.z),
+                        en.color,
+                        pts,
+                        en.lane,
+                        en.kind,
+                    ));
+                } else {
+                    damaged.push(ei);
+                }
             }
+        }
+    }
+    for (ei, hp) in local_hp.into_iter().enumerate() {
+        g.enemies[ei].hp = hp;
+        if hp <= 0 {
+            g.enemies[ei].dead = true;
         }
     }
     for (bi, dead) in bullet_dead.iter().enumerate() {
@@ -382,17 +444,42 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
             g.bullets[bi].dead = true;
         }
     }
-    for (ei, dead) in enemy_dead.iter().enumerate() {
-        if *dead {
-            g.enemies[ei].dead = true;
-        }
+    // Non-lethal hits (a Warden surviving its first bullet) get a small
+    // feedback burst but no score/kill/combo credit.
+    for ei in damaged {
+        let (pos, color) = {
+            let en = &g.enemies[ei];
+            (tube.lane_mid(en.lane as f32, en.z), en.color)
+        };
+        spawn_burst(g, pos, color, 4);
+        g.events.push(EngineEvent::Hit);
     }
-    for (pos, color, pts) in hits {
-        g.score += pts;
+    for (pos, color, pts, lane, kind) in hits {
+        g.combo_kills += 1;
+        g.combo_timer = COMBO_WINDOW;
+        let mult = (1 + (g.combo_kills - 1) / COMBO_STEP).min(COMBO_MULT_CAP);
+        g.score += pts * mult;
         g.kills_this_level += 1;
+        if kind == EnemyType::Warden {
+            g.wardens_killed_this_run += 1;
+        }
         spawn_burst(g, pos, color, 10);
         g.events.push(EngineEvent::Hit);
         g.flash_t = HIT_FLASH_DUR;
+        if g.rng.next_f32() < POWERUP_DROP_CHANCE {
+            let pu_kind = if g.rng.next_f32() < 0.5 {
+                PowerUpKind::DoubleFire
+            } else {
+                PowerUpKind::BonusZap
+            };
+            g.power_ups.push(PowerUp {
+                kind: pu_kind,
+                lane,
+                z: 1.0,
+                speed: POWERUP_SPEED,
+                dead: false,
+            });
+        }
     }
     g.bullets.retain(|b| !b.dead);
     g.enemies.retain(|e| !e.dead);
@@ -439,6 +526,24 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
     }
     g.bullets.retain(|b| !b.dead && b.z < 1.05);
 
+    // power-ups — climb like enemies but have no state machine: reaching
+    // the rim uncollected just loses the pickup.
+    for pu in g.power_ups.iter_mut() {
+        pu.z -= pu.speed * dt;
+        if pu.z <= 0.0 {
+            if pu.lane == g.player.lane && !g.player.dead {
+                match pu.kind {
+                    PowerUpKind::DoubleFire => g.double_fire_t = DOUBLE_FIRE_DUR,
+                    PowerUpKind::BonusZap => g.zaps += 1,
+                }
+                g.power_ups_collected_this_run += 1;
+                g.events.push(EngineEvent::PowerUp);
+            }
+            pu.dead = true;
+        }
+    }
+    g.power_ups.retain(|p| !p.dead);
+
     // spawn logic
     if g.kills_this_level < g.kills_needed {
         g.spawn_timer -= dt;
@@ -447,6 +552,10 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
             g.spawn_timer = g.spawn_interval;
         }
     } else if g.enemies.is_empty() {
+        if g.zaps > 0 {
+            g.score += g.zaps * ZAP_BANK_BONUS;
+            g.zaps = 0;
+        }
         g.state = GameStateName::Trans;
         g.trans_timer = 0.0;
         g.old_tube = g.tube;
@@ -488,7 +597,7 @@ mod tests {
     fn make_state() -> GameState {
         let mut tube = Tube::new(16, Shape::Circle, false);
         tube.layout(VIEWPORT);
-        let mut g = crate::entities::new_game(42);
+        let mut g = crate::entities::new_game(42, Difficulty::Classic);
         g.tube = Some(tube);
         g.state = GameStateName::Play;
         g.spawn_timer = 999.0;
@@ -509,6 +618,7 @@ mod tests {
             flip_timer: 0.0,
             color: ColorKind::Amber,
             dead: false,
+            hp: 1,
         });
         g.bullets.push(Bullet {
             lane: 0,
@@ -542,6 +652,7 @@ mod tests {
             flip_timer: 0.0,
             color: ColorKind::Amber,
             dead: false,
+            hp: 1,
         });
 
         tick(&mut g, VIEWPORT); // z: 0.01 - 1*FIXED_DT < 0
@@ -565,6 +676,7 @@ mod tests {
             flip_timer: 0.0,
             color: ColorKind::Green,
             dead: false,
+            hp: 1,
         });
         let score_before = g.score;
         let kills_before = g.kills_this_level;
@@ -607,5 +719,250 @@ mod tests {
         // lane is always the nearest whole lane to the continuous position
         let tube = g.tube.unwrap();
         assert_eq!(g.player.lane, tube.wrap(g.player.f_lane.round() as i32));
+    }
+
+    #[test]
+    fn leftover_zaps_convert_to_score_bonus_on_level_complete() {
+        let mut g = make_state();
+        g.zaps = 2;
+        g.kills_this_level = g.kills_needed; // trigger the level-complete branch
+        let score_before = g.score;
+
+        tick(&mut g, VIEWPORT);
+
+        assert_eq!(g.state, GameStateName::Trans);
+        assert_eq!(g.score, score_before + 100);
+        assert_eq!(g.zaps, 0);
+    }
+
+    #[test]
+    fn warden_survives_first_hit_and_dies_on_second() {
+        let mut g = make_state();
+        g.enemies.push(Enemy {
+            kind: EnemyType::Warden,
+            lane: 0,
+            z: 0.5,
+            speed: 0.0,
+            state: EnemyState::Climb,
+            flip_timer: 999.0,
+            color: ColorKind::Violet,
+            dead: false,
+            hp: 2,
+        });
+        g.bullets.push(Bullet {
+            lane: 0,
+            z: 0.47,
+            speed: 0.0,
+            dead: false,
+        });
+        let score_before = g.score;
+
+        tick(&mut g, VIEWPORT);
+
+        assert_eq!(g.enemies.len(), 1, "warden should survive the first hit");
+        assert_eq!(g.enemies[0].hp, 1);
+        assert_eq!(g.score, score_before, "no score credit for a non-lethal hit");
+        assert_eq!(g.wardens_killed_this_run, 0);
+
+        g.bullets.push(Bullet {
+            lane: 0,
+            z: 0.47,
+            speed: 0.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+
+        assert_eq!(g.enemies.len(), 0, "warden should die on the second hit");
+        assert_eq!(g.score, score_before + 250);
+        assert_eq!(g.wardens_killed_this_run, 1);
+    }
+
+    #[test]
+    fn spawn_enemy_never_produces_warden_before_level_3() {
+        let mut g = make_state();
+        g.level = 2;
+        for _ in 0..500 {
+            spawn_enemy(&mut g);
+        }
+        assert!(
+            !g.enemies.iter().any(|e| e.kind == EnemyType::Warden),
+            "Warden must not spawn before level 3"
+        );
+    }
+
+    #[test]
+    fn combo_multiplier_steps_up_at_the_fourth_kill_in_a_streak() {
+        let mut g = make_state();
+        for i in 0..4u32 {
+            g.enemies.push(Enemy {
+                kind: EnemyType::Talon,
+                lane: 0,
+                z: 0.5,
+                speed: 0.0,
+                state: EnemyState::Climb,
+                flip_timer: 999.0,
+                color: ColorKind::Magenta,
+                dead: false,
+                hp: 1,
+            });
+            g.bullets.push(Bullet {
+                lane: 0,
+                z: 0.47,
+                speed: 0.0,
+                dead: false,
+            });
+            let score_before = g.score;
+            tick(&mut g, VIEWPORT);
+            let gained = g.score - score_before;
+            if i < 3 {
+                assert_eq!(gained, 150, "kill #{} should be at x1", i + 1);
+            } else {
+                assert_eq!(gained, 300, "4th kill in the streak should be at x2");
+            }
+        }
+        assert_eq!(g.combo_kills, 4);
+    }
+
+    #[test]
+    fn combo_resets_after_window_expires_with_no_further_kills() {
+        let mut g = make_state();
+        g.enemies.push(Enemy {
+            kind: EnemyType::Talon,
+            lane: 0,
+            z: 0.5,
+            speed: 0.0,
+            state: EnemyState::Climb,
+            flip_timer: 999.0,
+            color: ColorKind::Magenta,
+            dead: false,
+            hp: 1,
+        });
+        g.bullets.push(Bullet {
+            lane: 0,
+            z: 0.47,
+            speed: 0.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+        assert_eq!(g.combo_kills, 1);
+
+        let steps = (COMBO_WINDOW / FIXED_DT).ceil() as u32 + 2;
+        for _ in 0..steps {
+            tick(&mut g, VIEWPORT);
+        }
+        assert_eq!(g.combo_kills, 0);
+    }
+
+    #[test]
+    fn taking_damage_resets_combo_immediately() {
+        let mut g = make_state();
+        g.combo_kills = 5;
+        g.combo_timer = 1.0;
+        let tube = g.tube.unwrap();
+        kill_player(&mut g, tube);
+        assert_eq!(g.combo_kills, 0);
+        assert_eq!(g.combo_timer, 0.0);
+    }
+
+    #[test]
+    fn zap_kills_do_not_affect_combo() {
+        let mut g = make_state();
+        g.combo_kills = 2;
+        g.combo_timer = 1.0;
+        g.zaps = 1;
+        g.enemies.push(Enemy {
+            kind: EnemyType::Talon,
+            lane: 0,
+            z: 0.5,
+            speed: 0.0,
+            state: EnemyState::Climb,
+            flip_timer: 999.0,
+            color: ColorKind::Magenta,
+            dead: false,
+            hp: 1,
+        });
+        let tube = g.tube.unwrap();
+        do_zap(&mut g, tube);
+        assert_eq!(g.combo_kills, 2, "zap kills must not build or reset the combo");
+        assert_eq!(g.enemies.len(), 0, "zap should have cleared enemies");
+    }
+
+    #[test]
+    fn powerup_double_fire_collected_when_player_shares_its_lane() {
+        let mut g = make_state();
+        g.player.lane = 0;
+        g.power_ups.push(PowerUp {
+            kind: PowerUpKind::DoubleFire,
+            lane: 0,
+            z: 0.005,
+            speed: 1.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+        assert!(g.power_ups.is_empty());
+        assert!(g.double_fire_t > 0.0);
+        assert_eq!(g.power_ups_collected_this_run, 1);
+    }
+
+    #[test]
+    fn powerup_bonus_zap_increments_zaps_on_collection() {
+        let mut g = make_state();
+        g.player.lane = 0;
+        g.zaps = 1;
+        g.power_ups.push(PowerUp {
+            kind: PowerUpKind::BonusZap,
+            lane: 0,
+            z: 0.005,
+            speed: 1.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+        assert_eq!(g.zaps, 2);
+        assert_eq!(g.power_ups_collected_this_run, 1);
+    }
+
+    #[test]
+    fn powerup_missed_when_player_not_in_lane_is_simply_lost() {
+        let mut g = make_state();
+        g.player.lane = 0;
+        g.power_ups.push(PowerUp {
+            kind: PowerUpKind::BonusZap,
+            lane: 5,
+            z: 0.005,
+            speed: 1.0,
+            dead: false,
+        });
+        let zaps_before = g.zaps;
+        tick(&mut g, VIEWPORT);
+        assert!(g.power_ups.is_empty());
+        assert_eq!(g.zaps, zaps_before);
+        assert_eq!(g.power_ups_collected_this_run, 0);
+    }
+
+    #[test]
+    fn double_fire_raises_bullet_cap_and_fire_rate() {
+        let mut g = make_state();
+        g.double_fire_t = DOUBLE_FIRE_DUR;
+        set_input(
+            &mut g,
+            EngineInput {
+                dir: 0,
+                f_lane_delta: 0.0,
+                firing: true,
+                zap_queued: false,
+            },
+        );
+        // Double-fire's 0.07s interval fires roughly every 5 ticks; the
+        // first bullet (speed 2.6, cap-out at z>=1.05) doesn't expire until
+        // ~tick 25, so 23 ticks reliably lands a 5th shot while all 5 are
+        // still in flight.
+        for _ in 0..23 {
+            tick(&mut g, VIEWPORT);
+        }
+        assert!(
+            g.bullets.len() > 4,
+            "double-fire should allow more than 4 concurrent bullets, got {}",
+            g.bullets.len()
+        );
     }
 }

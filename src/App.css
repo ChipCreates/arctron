@@ -60,6 +60,62 @@ canvas {
   text-shadow: 0 0 6px var(--neon-mag);
 }
 
+#kill-progress-row {
+  position: fixed;
+  top: 32px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.kill-progress-label {
+  color: var(--neon-cyan);
+  text-shadow: 0 0 6px var(--neon-cyan);
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.kill-progress {
+  width: 80px;
+  height: 4px;
+  border: 1px solid var(--neon-cyan);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.kill-progress-fill {
+  height: 100%;
+  background: var(--neon-cyan);
+  box-shadow: 0 0 6px var(--neon-cyan);
+}
+
+.combo-indicator {
+  position: fixed;
+  top: 52px;
+  left: 16px;
+  color: var(--neon-mag);
+  text-shadow: 0 0 8px var(--neon-mag);
+  font-size: 13px;
+  letter-spacing: 1px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.double-fire-indicator {
+  position: fixed;
+  top: 70px;
+  left: 16px;
+  color: var(--neon-cyan);
+  text-shadow: 0 0 8px var(--neon-cyan);
+  font-size: 11px;
+  letter-spacing: 1px;
+  pointer-events: none;
+  z-index: 5;
+}
+
 /* Mute/pause buttons (Phase 5, new) — sit below #hud's score row so they
    don't crowd its space-between layout. */
 #hud-controls {
@@ -118,6 +174,51 @@ canvas {
   letter-spacing: 1px;
 }
 
+.difficulty-picker {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.difficulty-btn,
+.daily-toggle,
+.achievements-btn {
+  background: transparent;
+  border: 1px solid var(--neon-cyan);
+  color: var(--neon-cyan);
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 1px;
+  border-radius: 3px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.difficulty-btn.active,
+.daily-toggle.active {
+  background: var(--neon-cyan);
+  color: #000;
+  text-shadow: none;
+}
+
+.difficulty-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.daily-toggle,
+.achievements-btn {
+  margin-top: 10px;
+  border-color: var(--neon-mag);
+  color: var(--neon-mag);
+}
+
+.daily-toggle.active {
+  background: var(--neon-mag);
+  border-color: var(--neon-mag);
+}
+
 #overlay .big {
   font-size: 20px;
   margin-top: 18px;
@@ -136,6 +237,86 @@ canvas {
   50% {
     opacity: .35;
   }
+}
+
+.achievement-toast-stack {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.achievement-toast {
+  border: 1px solid var(--neon-cyan);
+  background: rgba(0, 20, 25, 0.75);
+  color: var(--neon-cyan);
+  text-shadow: 0 0 6px var(--neon-cyan);
+  padding: 8px 16px;
+  border-radius: 4px;
+  text-align: center;
+  box-shadow: 0 0 12px rgba(77, 252, 255, 0.35);
+}
+
+.achievement-toast-title {
+  font-size: 9px;
+  letter-spacing: 2px;
+  opacity: 0.8;
+}
+
+.achievement-toast-name {
+  font-size: 14px;
+  letter-spacing: 1px;
+  font-weight: bold;
+}
+
+.achievement-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55vh;
+  overflow-y: auto;
+  width: min(90vw, 480px);
+  margin: 12px 0;
+  padding: 4px;
+}
+
+.achievement-row {
+  border: 1px solid var(--neon-cyan);
+  border-radius: 4px;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.achievement-row.unlocked {
+  color: var(--neon-cyan);
+  text-shadow: 0 0 6px var(--neon-cyan);
+}
+
+.achievement-row.locked {
+  border-color: rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.achievement-row-name {
+  font-size: 13px;
+  letter-spacing: 1px;
+  font-weight: bold;
+}
+
+.achievement-row-desc {
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.achievement-row-date {
+  font-size: 9px;
+  opacity: 0.7;
+  margin-top: 4px;
 }
 
 /* Touch controls — ported verbatim from vortex.html:141-274 */
