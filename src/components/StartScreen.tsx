@@ -11,6 +11,7 @@ interface StartScreenProps {
   dailyMode: boolean;
   onDailyModeChange: (on: boolean) => void;
   onOpenAchievements: () => void;
+  onOpenHelp: () => void;
 }
 
 const DIFFICULTIES: { key: DifficultyKey; label: string }[] = [
@@ -29,9 +30,11 @@ export default function StartScreen({
   dailyMode,
   onDailyModeChange,
   onOpenAchievements,
+  onOpenHelp,
 }: StartScreenProps) {
   return (
     <div id="overlay" onClick={onStart}>
+      <img src="/pwa-512.png" alt="Arctron" className="start-logo" />
       <h1>Arctron</h1>
       <p>an original vector tube shooter</p>
       <p>KEYBOARD: ◀ ▶ or A/D to move &middot; SPACE to fire &middot; SHIFT to zap</p>
@@ -72,15 +75,14 @@ export default function StartScreen({
         )
       )}
 
-      <button
-        className="achievements-btn"
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpenAchievements();
-        }}
-      >
-        ACHIEVEMENTS
-      </button>
+      <div className="start-menu-row" onClick={(e) => e.stopPropagation()}>
+        <button className="achievements-btn" onClick={onOpenAchievements}>
+          ACHIEVEMENTS
+        </button>
+        <button className="achievements-btn" onClick={onOpenHelp}>
+          HELP
+        </button>
+      </div>
 
       <div className="big">TAP OR PRESS FIRE TO START</div>
     </div>

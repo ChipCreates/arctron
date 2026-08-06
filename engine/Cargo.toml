@@ -3,6 +3,7 @@ name = "engine"
 version = "0.1.0"
 edition = "2021"
 description = "Arctron simulation core, compiled to WebAssembly"
+license = "MIT"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

@@ -7,9 +7,10 @@ import PauseOverlay from "./components/PauseOverlay";
 import TouchControls from "./components/TouchControls";
 import AchievementToast from "./components/AchievementToast";
 import AchievementsOverlay from "./components/AchievementsOverlay";
+import HelpOverlay from "./components/HelpOverlay";
 import { STATE, type GameStateName } from "./engine/wasm";
 import { InputManager, isTouchDevice } from "./platform/input";
-import { ensureAudio, setMuted as setAudioMuted } from "./platform/audio";
+import { ensureAudio, initMusicAutoplay, setMuted as setAudioMuted } from "./platform/audio";
 import { storage } from "./platform";
 import { SAVE_KEY, DAILY_KEY, normalizeSaveData, type SaveData, type DifficultyKey, type DailyBestV1 } from "./platform/storage";
 import { todayDateKey, dailySeed } from "./platform/dailySeed";
@@ -50,6 +51,7 @@ function App() {
   const [dailyMode, setDailyMode] = useState(false);
   const [dailyBest, setDailyBest] = useState<number | null>(null);
   const [showAchievements, setShowAchievements] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [unlockedAchievements, setUnlockedAchievements] = useState<Partial<Record<string, string>>>({});
   const [pendingUnlocks, setPendingUnlocks] = useState<AchievementId[]>([]);
 
@@ -91,6 +93,13 @@ function App() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Start background music as close to "the splash screen has loaded" as
+  // the browser's autoplay policy allows — see initMusicAutoplay's comment
+  // for the immediate-attempt + first-gesture-fallback strategy.
+  useEffect(() => {
+    initMusicAutoplay();
   }, []);
 
   // On game-over, remember this run's score, persist a new high score for
@@ -217,7 +226,7 @@ function App() {
       />
       <AchievementToast unlockedIds={pendingUnlocks} />
       {isTouch && <TouchControls inputManager={inputManagerRef.current} />}
-      {gameState === STATE.START && !showAchievements && (
+      {gameState === STATE.START && !showAchievements && !showHelp && (
         <StartScreen
           onStart={handleStart}
           lastScore={lastScore}
@@ -228,11 +237,13 @@ function App() {
           dailyMode={dailyMode}
           onDailyModeChange={handleDailyModeChange}
           onOpenAchievements={() => setShowAchievements(true)}
+          onOpenHelp={() => setShowHelp(true)}
         />
       )}
       {showAchievements && (
         <AchievementsOverlay unlocked={unlockedAchievements} onClose={() => setShowAchievements(false)} />
       )}
+      {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
       {gameState === STATE.OVER && <GameOverOverlay score={hud.score} onRetry={handleStart} />}
       {paused && gameState === STATE.PLAY && <PauseOverlay onResume={handleTogglePause} />}
     </div>

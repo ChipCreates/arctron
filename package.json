@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "license": "MIT",
   "scripts": {
     "build:wasm": "wasm-pack build engine --target bundler --out-dir ../src/engine-wasm",
     "dev": "npm run build:wasm && vite",

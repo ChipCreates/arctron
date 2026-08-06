@@ -74,12 +74,13 @@ function startMusicPlayback(): void {
   musicGain = gain;
 }
 
-// Must be called from a user-gesture handler (browsers block AudioContext
-// creation otherwise) — matches the original's ensureAudio() calls
-// sprinkled across keydown/touchstart/mousedown/click (vortex.html:345,
-// 536, 555, 591, 626). Also starts the background music loop, once — it
-// plays continuously and uninterrupted for the rest of the session once
-// started, with no per-game-state pausing.
+// Ideally called from a user-gesture handler — a context *created* outside
+// one starts "suspended" and browsers block AudioContext creation/resume
+// otherwise. Matches the original's ensureAudio() calls sprinkled across
+// keydown/touchstart/mousedown/click (vortex.html:345, 536, 555, 591, 626).
+// Also starts the background music loop, once — it plays continuously and
+// uninterrupted for the rest of the session once started, with no
+// per-game-state pausing.
 export function ensureAudio(): void {
   if (!actx) {
     try {
@@ -92,11 +93,38 @@ export function ensureAudio(): void {
     }
   }
   if (!actx) return;
+  // A context created without a gesture (the mount-time autoplay attempt in
+  // initMusicAutoplay below) comes up "suspended" and stays silent until
+  // resumed. Re-attempting resume() on every call — including from the
+  // first-gesture fallback listener — is what actually recovers it once a
+  // real gesture is available.
+  if (actx.state === 'suspended') {
+    void actx.resume();
+  }
   if (!musicBuffer) {
     void loadMusicBuffer().then(startMusicPlayback);
   } else if (!musicSource) {
     startMusicPlayback();
   }
+}
+
+let autoplayInitialized = false;
+
+// Called once on app mount (App.tsx) so music starts as close to "the
+// splash screen has loaded" as the browser's autoplay policy allows:
+// attempt it immediately (succeeds in contexts without a strict per-gesture
+// policy — e.g. some embedded webviews, or a return visit with an
+// established media-engagement score), and if that's blocked, fall back to
+// the very first tap/click/keypress anywhere on the page — not gated behind
+// actually pressing "start a run" — since ensureAudio()'s resume() above
+// can then recover the suspended context.
+export function initMusicAutoplay(): void {
+  if (autoplayInitialized) return;
+  autoplayInitialized = true;
+  ensureAudio();
+  const onFirstGesture = () => ensureAudio();
+  window.addEventListener('pointerdown', onFirstGesture, { once: true });
+  window.addEventListener('keydown', onFirstGesture, { once: true });
 }
 
 function beep(freq: number, dur: number, type: OscillatorType, gain: number, sweep?: number): void {
