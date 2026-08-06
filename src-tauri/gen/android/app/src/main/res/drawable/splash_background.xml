@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manual addition (Phase 6, PLAN.md) — a future `rm -rf gen && tauri android
+  init` will silently wipe this; reapply it (and the windowBackground line
+  in values{,-night}/themes.xml) if that ever happens. Solid black + the
+  app icon centered, standard windowBackground-based splash so cold start
+  shows this instead of a blank white flash while the WebView spins up.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/black" />
+    <item android:width="180dp" android:height="180dp" android:gravity="center">
+        <bitmap android:src="@mipmap/ic_launcher_foreground" android:gravity="center" />
+    </item>
+</layer-list>

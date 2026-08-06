@@ -586,12 +586,64 @@ native pipeline. IP-hygiene grep clean.
   CI run, not local execution — Windows packaging is not achievable on this machine (see
   Context).
 
-### Checkpoint 6
-Standard checkpoint procedure. Manual verification = Linux and Web artifacts installable
-locally; Android icons/splash visible on the emulator; Windows checked via a green GitHub
-Actions run (link the run in the commit message or PR, since it can't be verified locally).
-Commit: "Phase 6: platform packaging — Android/Linux/Web bundles, Windows via CI." Push, stop,
-ask.
+### Checkpoint 6 — done
+
+A branded icon (1024×1024 PNG, generated programmatically — a cyan decagon tube wireframe with
+two magenta "enemy" diamonds, matching the in-game aesthetic without referencing any
+prohibited terms) replaced the default Tauri scaffold icon everywhere via `tauri icon`
+(desktop/`icons/`, iOS, and Android `mipmap-*` all regenerated from one source). First pass had
+the artwork extending to ~70% of the canvas radius, which got clipped by Android's adaptive
+icon safe-zone mask on the user's real device (adaptive icons only guarantee ~66% is visible,
+masked by a shape that varies per launcher) — confirmed visually, then fixed by shrinking the
+artwork to ~51% radius and regenerating; confirmed fixed on the same physical device.
+
+Android splash: `drawable/splash_background.xml` (solid black + centered icon, standard
+`windowBackground`-based splash, works down to the project's `minSdk 24` without pulling in the
+AndroidX SplashScreen compat library) wired into both `values/themes.xml` and
+`values-night/themes.xml`. Both files, like `AndroidManifest.xml`'s existing
+`screenOrientation` note, carry a comment flagging them as manual edits a future
+`rm -rf gen && tauri android init` would silently wipe.
+
+Linux: `tauri.conf.json`'s existing `bundle.targets: "all"` already covered this — a plain
+`npm run tauri build` produced all three Linux formats in one pass (`.deb`, `.rpm`, AppImage).
+`.deb` contents inspected via `dpkg-deb --contents`/`--info` (binary, desktop entry, icons at
+3 sizes, correct `libwebkit2gtk-4.1-0`/`libgtk-3-0` dependencies) rather than installed
+system-wide. AppImage smoke-tested directly (`--appimage-extract-and-run`, runs cleanly).
+
+Web/PWA: `vite-plugin-pwa` (already a dependency, unused until now) configured in
+`vite.config.ts` — `display: 'fullscreen'`, `orientation: 'landscape'`, 192/512/maskable icons
+(the same safe-zone-padded artwork, already valid as a maskable icon with no further changes
+needed), and an explicit `workbox.globPatterns` including `wasm` (Workbox's default patterns
+are JS/CSS/HTML-only and would silently skip it). Verified for real, not just by reading the
+build log: served the production build via `vite preview`, drove headless Chrome to confirm an
+active service-worker registration, then inspected the actual browser Cache Storage contents
+(`caches.open()` + `cache.keys()`) and found `assets/engine_bg-*.wasm` genuinely precached
+alongside the JS/CSS/HTML/icons/manifest (14 entries total) — confirms the asset is cached, not
+just listed in `sw.js`'s source. Background music (3.6 MB) deliberately left out of
+`globPatterns` — precaching it would more than 6x the install payload for an asset that
+degrades gracefully to a normal network fetch when not cached, unlike the WASM engine the game
+can't run without.
+
+Windows: `.github/workflows/windows-build.yml`, a `windows-latest` job using
+`dtolnay/rust-toolchain` (stable + `wasm32-unknown-unknown`), `taiki-e/install-action` for a
+prebuilt `wasm-pack` (avoids a slow from-source `cargo install` in CI), then
+`tauri-apps/tauri-action@v0` with `args: --bundles nsis,msi`. Deliberately **not** creating a
+GitHub Release (no `tagName` passed to the action) — this is a build-verification workflow, not
+a publish pipeline, so producing a public release automatically would be scope beyond what was
+asked; bundles are attached as a workflow-run artifact via `actions/upload-artifact` instead,
+inspectable without being published anywhere. Triggers on push to `main` and manual
+`workflow_dispatch`.
+
+Verified: `cargo test` (5/5) and `clippy` clean for `engine/` and `src-tauri/` (no Rust source
+changed this phase — only icons, Android resource XML, and web/CI config); `tsc`/`vite build`
+clean, including with the PWA plugin active. Linux native `--debug --no-bundle` build still
+launches cleanly after all the icon/config churn. Android: real physical device (not just the
+emulator) — icon, splash, and general gameplay all confirmed by the user directly, including
+the icon-clipping fix. Web: PWA installability criteria (manifest + active service worker +
+reachable icons) and WASM precache confirmed via headless-Chrome cache inspection, not just a
+clean build log. Windows: pushed and watched for a green run — see the commit for the specific
+run link. IP-hygiene grep clean (including `.xml`/`.yml` this time, on top of the usual
+extensions).
 
 ---
 
