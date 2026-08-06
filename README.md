@@ -30,6 +30,7 @@ tube, blast enemies climbing out of its center, and clear each wave before they 
 - [Building from source](#building-from-source)
 - [Downloads](#downloads)
 - [Project layout](#project-layout)
+- [Documentation](#documentation)
 
 ## How to play
 
@@ -198,6 +199,17 @@ build outputs, per-platform download links will be added here.
 - `src-tauri/` — the Tauri shell (desktop + Android).
 - `vortex.html` — the original single-file prototype this port is built from.
 - `PLAN.md` / `AGENTS.md` — implementation plan and contributor/agent guidelines.
+- `documents/` — the full architecture/stack/data-flow documentation system (see below).
+
+## Documentation
+
+In-depth architecture, software stack, and data-flow documentation lives in
+[`documents/`](documents), organized with the [Johnny Decimal](https://johnnydecimal.com) system.
+Start at
+[**00.01 Start Here**](<documents/00-09 System/00 Index/00.01 Start Here.md>) — it's the master
+index linking to every document, including the system's high-level architecture diagram, the
+Rust engine's state machine and entity model, the full runtime/persistence data flows, and
+per-platform build notes.
 
 ## License
 
