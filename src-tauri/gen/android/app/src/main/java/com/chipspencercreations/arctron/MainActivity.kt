@@ -1,4 +1,4 @@
-package com.chipspencercreations.vortex
+package com.chipspencercreations.arctron
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge

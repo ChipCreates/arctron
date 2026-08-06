@@ -2,7 +2,7 @@
 name = "engine"
 version = "0.1.0"
 edition = "2021"
-description = "VORTEX simulation core, compiled to WebAssembly"
+description = "ARCTRON simulation core, compiled to WebAssembly"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

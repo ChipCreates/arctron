@@ -8,7 +8,7 @@
     <application
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@style/Theme.vortex"
+        android:theme="@style/Theme.arctron"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
         <!--
           screenOrientation is set to fullSensor (not locked to landscape) because the game

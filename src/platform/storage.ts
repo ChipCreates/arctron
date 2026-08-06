@@ -10,7 +10,7 @@ export interface SaveDataV1 {
 
 export type SaveData = SaveDataV1;
 
-export const SAVE_KEY = 'vortex-save';
+export const SAVE_KEY = 'arctron-save';
 
 export const DEFAULT_SAVE_DATA: SaveDataV1 = {
   version: 1,

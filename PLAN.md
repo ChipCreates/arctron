@@ -1,4 +1,4 @@
-# Port VORTEX (vortex.html) to Rust + Tauri 2.x + React/TS — Implementation Plan
+# Port ARCTRON (vortex.html) to Rust + Tauri 2.x + React/TS — Implementation Plan
 
 ## Context
 
@@ -36,7 +36,7 @@ for game simulation**, stepped on a **fixed timestep** (accumulate real elapsed 
 fixed increments — never simulate proportionally to frame delta).
 
 An audit of the existing code/plan against `AGENTS.md` found this as the one hard architectural
-conflict. Given the choice between keeping the TS engine, documenting a VORTEX-specific
+conflict. Given the choice between keeping the TS engine, documenting a ARCTRON-specific
 exception, or reworking now — **the decision was to rework now**, before starting Phase 3 (input
 layer). This section (and the revised Phase 1/2 below) replaces the original all-TypeScript
 engine plan. Two tradeoffs were explicitly named and accepted when making that choice:
@@ -159,7 +159,7 @@ procedure, run identically after every phase:
    stage only the intended files, never a blanket `git add -A` without checking. Commit message
    describes what the phase delivered. **No Claude/Anthropic co-author trailer** on any commit
    in this repo (standing instruction).
-4. **Push** to `origin` (`ChipCreates/vortex`).
+4. **Push** to `origin` (`ChipCreates/arctron`).
 5. **Stop.** Ask via AskUserQuestion whether to continue to the next phase or pause here. Do
    not start the next phase's work until the user answers.
 
@@ -336,14 +336,14 @@ Verified: `cargo test` (5/5) and `cargo clippy` clean; `npx tsc --noEmit` and `n
 clean. Manual: headless-Chrome CDP driving of the web build confirmed keyboard-hold,
 mouse-drag-on-pad, and real dispatched touch events on the pad all move the player
 (`player_ax/ay` deltas), the fire button spawns a bullet, the zap button and Shift key both
-consume a zap charge — via a temporary `window.__vortexWorld` DEV-only hook, reverted before
+consume a zap charge — via a temporary `window.__arctronWorld` DEV-only hook, reverted before
 commit. No physical gamepad was available on this machine, so gamepad input was verified by
 code review only (matches the same `InputSnapshot` shape as keyboard/touch) — noted as
 skipped per the checkpoint's own allowance. Linux: native Tauri debug build compiles and
 launches without crashing. Android: debug APK built, installed, and run on the `qm_test`
 emulator; touch controls render in the correct portrait layout; tap-to-start and a real
 `adb shell input touchscreen swipe` both work end-to-end, confirmed visually (player wedge
-moved from its spawn lane to a different rim position after the swipe). The `__vortexWorld`
+moved from its spawn lane to a different rim position after the swipe). The `__arctronWorld`
 DEV-only hook isn't present in this release-mode Android build, so numeric confirmation on
 Android specifically wasn't available (attempted via WebView remote debugging over
 `adb forward` to the `webview_devtools_remote_*` socket; hook absent as expected) — the
@@ -421,7 +421,7 @@ call sites.
 
 Verified: `cargo test` (5/5, engine unchanged this phase) and `cargo clippy` clean for both
 `engine/` and `src-tauri/`; `npx tsc --noEmit` and `npx vite build` clean. Manual, via a
-temporary DEV-only `window.__vortexPlatform` hook (reverted before commit): on the web build,
+temporary DEV-only `window.__arctronPlatform` hook (reverted before commit): on the web build,
 `storage.set`/`.get` round-tripped through IndexedDB correctly (including returning `null` for
 a missing key), firing spawned oscillators (audio), and a zap press recorded exactly one
 `haptics.impact('medium')` call. Linux: native Tauri debug build compiles, launches, and exits
@@ -537,7 +537,7 @@ in `src-tauri/src/lib.rs` (`window.eval()` to auto-click the start overlay, late
 a temporary `debug_report` Tauri command + `withGlobalTauri: true` in `tauri.conf.json` to
 report timing measurements back to the Rust process's stdout) — all reverted before this
 commit, confirmed via `git diff` showing `lib.rs`/`tauri.conf.json` byte-identical to the prior
-commit and a repo-wide grep for `__vortex`/`debug_report`/`withGlobalTauri` turning up nothing.
+commit and a repo-wide grep for `__arctron`/`debug_report`/`withGlobalTauri` turning up nothing.
 While that instrumentation was still in place mid-session, a `cargo build` invoked directly
 (bypassing the `tauri build` CLI wrapper, used only to speed up the debug/rebuild loop) caused
 the app to try loading `tauri.conf.json`'s dev-only `devUrl` (`http://localhost:1420`) instead
@@ -551,7 +551,7 @@ Verified: `cargo test` (5/5, all existing assertions unaffected by the difficult
 since the test fixtures construct enemies directly rather than through `spawn_enemy()`) and
 `cargo clippy` clean for both `engine/` and `src-tauri/`; `npx tsc --noEmit` and `npx vite
 build` clean. Manual, via headless-Chrome CDP against the web build (temporary DEV-only
-`window.__vortexWorld` hook, reverted): storage round-trip (including a simulated app restart —
+`window.__arctronWorld` hook, reverted): storage round-trip (including a simulated app restart —
 new page load, same IndexedDB — correctly showing a seeded `BEST 9999` on the start screen),
 mute silencing oscillator creation and un-muting restoring it, pause via both `Escape` and the
 HUD button (and resume via the HUD button), visibility-based auto-pause (via a simulated

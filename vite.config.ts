@@ -22,9 +22,9 @@ export default defineConfig(async () => ({
         globPatterns: ["**/*.{js,css,html,wasm,png,svg,ico}"],
       },
       manifest: {
-        name: "VORTEX",
-        short_name: "VORTEX",
-        description: "VORTEX — an original vector tube shooter",
+        name: "ARCTRON",
+        short_name: "ARCTRON",
+        description: "ARCTRON — an original vector tube shooter",
         // A tube shooter reads better in landscape and benefits from every
         // pixel — no browser chrome, no OS-locked rotation.
         display: "fullscreen",

@@ -57,6 +57,6 @@ jobs:
           # Root target/, not src-tauri/target/ — src-tauri and engine are
           # members of the root Cargo workspace, which shares one target/
           # dir at the workspace root (confirmed from the failed run's own
-          # log: D:\a\vortex\vortex\target\release\bundle\...).
+          # log: D:\a\arctron\arctron\target\release\bundle\...).
           path: target/release/bundle/**
           if-no-files-found: error

@@ -3,7 +3,7 @@ import type { PlatformStorage } from './storage';
 // Web/PWA fallback — no Tauri backend to route saves through there, and
 // IndexedDB was chosen over localStorage for that fallback (PLAN.md's
 // architecture-revision section).
-const DB_NAME = 'vortex';
+const DB_NAME = 'arctron';
 const STORE_NAME = 'kv';
 
 let dbPromise: Promise<IDBDatabase> | null = null;

@@ -1,4 +1,4 @@
-# VORTEX
+# ARCTRON
 
 An original vector tube shooter, built with Tauri + React + TypeScript, targeting Android,
 Linux, Windows, and Web.
