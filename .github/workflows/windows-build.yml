@@ -20,7 +20,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Setup Rust
@@ -54,5 +54,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-bundles
-          path: src-tauri/target/release/bundle/**
+          # Root target/, not src-tauri/target/ — src-tauri and engine are
+          # members of the root Cargo workspace, which shares one target/
+          # dir at the workspace root (confirmed from the failed run's own
+          # log: D:\a\vortex\vortex\target\release\bundle\...).
+          path: target/release/bundle/**
           if-no-files-found: error
