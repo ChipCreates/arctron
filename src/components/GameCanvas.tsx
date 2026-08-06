@@ -1,8 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { newGame, initStars, STATE, type GameState, type GameStateName } from '../engine/entities';
-import { startGame, update, type EngineInput } from '../engine/game';
+import { World, STATE, stateName, type GameStateName } from '../engine/wasm';
 import { render } from '../engine/render';
-import type { Viewport } from '../engine/tube';
 
 export interface GameCanvasHandle {
   requestStart: () => void;
@@ -23,17 +21,30 @@ interface GameCanvasProps {
 // Keys that both move/act in-game and would otherwise scroll the page.
 const PREVENT_DEFAULT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ']);
 
+// Baked-in fixed simulation step, mirroring engine/src/game.rs's FIXED_DT.
+const FIXED_DT = 1 / 60;
+// Caps how many catch-up ticks run in one real frame, so a backgrounded
+// tab/slow frame can't spiral into simulating minutes of game time at once.
+const MAX_STEPS_PER_FRAME = 5;
+
+interface Viewport {
+  w: number;
+  h: number;
+  isTouch: boolean;
+}
+
 const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
   { onHud, onGameState },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const gameRef = useRef<GameState | null>(null);
+  const worldRef = useRef<World | null>(null);
   const viewportRef = useRef<Viewport>({ w: 0, h: 0, isTouch: false });
 
   useImperativeHandle(ref, () => ({
     requestStart() {
-      gameRef.current = startGame(viewportRef.current);
+      const { w, h, isTouch } = viewportRef.current;
+      worldRef.current?.start_game(w, h, isTouch);
     },
   }));
 
@@ -72,9 +83,11 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       keys[e.key] = true;
       if (e.key === 'Shift') zapQueued = true;
       if (e.key === ' ' || e.key === 'Control' || e.key === 'Enter') {
-        const g = gameRef.current;
-        if (g && (g.state === STATE.START || g.state === STATE.OVER)) {
-          gameRef.current = startGame(viewportRef.current);
+        const world = worldRef.current;
+        const s = world ? stateName(world.state()) : null;
+        if (world && (s === STATE.START || s === STATE.OVER)) {
+          const { w, h, isTouch: touch } = viewportRef.current;
+          world.start_game(w, h, touch);
         }
       }
     }
@@ -87,42 +100,56 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
     // Boot into the idle start-screen state — a star field with no tube yet,
     // matching the prototype's `game = newGame(); initStars(game);` before
     // any input has happened.
-    const initial = newGame();
-    initStars(initial, viewportRef.current);
-    gameRef.current = initial;
-    let lastState: GameStateName = initial.state;
-    onGameState(initial.state);
+    const world = new World(Date.now());
+    world.init_stars(viewportRef.current.w, viewportRef.current.h, isTouch);
+    worldRef.current = world;
+    let lastState: GameStateName = stateName(world.state());
+    onGameState(lastState);
 
     let raf = 0;
     let last = performance.now();
+    let accumulator = 0;
     let hudAccum = 0;
 
     function loop(now: number) {
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const frameDt = Math.min(0.25, (now - last) / 1000);
       last = now;
-      const game = gameRef.current;
-      if (game) {
+      const w = worldRef.current;
+      if (w) {
+        const { w: vw, h: vh, isTouch: touch } = viewportRef.current;
+
         const left = keys['ArrowLeft'] || keys['a'] || keys['A'];
         const right = keys['ArrowRight'] || keys['d'] || keys['D'];
-        const dir: -1 | 0 | 1 = left && right ? 0 : left ? -1 : right ? 1 : 0;
-        const input: EngineInput = { dir, firing: !!keys[' '], zapQueued };
-        zapQueued = false; // consumed once per frame, same as the prototype
+        const dir = left && right ? 0 : left ? -1 : right ? 1 : 0;
+        w.set_input(dir, !!keys[' '], zapQueued);
+        zapQueued = false; // consumed once per real frame, same as the prototype
 
-        update(game, dt, input, viewportRef.current);
-        render(ctx!, game, viewportRef.current);
+        // Fixed-timestep accumulator: step the simulation in fixed 1/60s
+        // chunks regardless of display refresh rate (AGENTS.md).
+        accumulator += frameDt;
+        let steps = 0;
+        while (accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+          w.tick(vw, vh, touch);
+          accumulator -= FIXED_DT;
+          steps++;
+        }
+        if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
 
-        const stateChanged = game.state !== lastState;
+        render(w, ctx!, { w: vw, h: vh });
+
+        const currentState = stateName(w.state());
+        const stateChanged = currentState !== lastState;
         if (stateChanged) {
-          lastState = game.state;
-          onGameState(game.state);
+          lastState = currentState;
+          onGameState(currentState);
         }
 
-        hudAccum += dt;
+        hudAccum += frameDt;
         // also push immediately (bypassing the throttle) on a state change,
         // so e.g. the game-over overlay never shows a stale pre-death score
         if (stateChanged || hudAccum >= 0.1) {
           hudAccum = 0;
-          onHud({ score: game.score, level: game.level, zaps: game.zaps, lives: game.lives });
+          onHud({ score: w.score(), level: w.level(), zaps: w.zaps(), lives: w.lives() });
         }
       }
       raf = requestAnimationFrame(loop);
@@ -135,6 +162,8 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       window.removeEventListener('orientationchange', onOrientationChange);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      worldRef.current?.free();
+      worldRef.current = null;
     };
   }, [onHud, onGameState]);
 

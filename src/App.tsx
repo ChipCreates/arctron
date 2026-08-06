@@ -3,7 +3,7 @@ import GameCanvas, { type GameCanvasHandle, type HudSnapshot } from "./component
 import Hud from "./components/Hud";
 import StartScreen from "./components/StartScreen";
 import GameOverOverlay from "./components/GameOverOverlay";
-import { STATE, type GameStateName } from "./engine/entities";
+import { STATE, type GameStateName } from "./engine/wasm";
 import "./App.css";
 
 function App() {

@@ -10,6 +10,15 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [wasm(), topLevelAwait(), react()],
 
+  // Needed for vite-plugin-wasm/top-level-await: the default target list
+  // includes browsers old enough to need top-level-await downleveled, which
+  // esbuild can't always do. Our real targets (Tauri's bundled webview,
+  // Android's system WebView, a modern PWA browser) are all far newer than
+  // that, so target natively-supporting engines instead.
+  build: {
+    target: "es2022",
+  },
+
   test: {
     environment: "node",
     include: ["src/**/*.spec.ts"],

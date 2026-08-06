@@ -120,6 +120,14 @@ impl World {
         }
     }
 
+    /// Boot-time star field for the idle Start screen — mirrors the
+    /// prototype's separate `game = newGame(); initStars(game);` before any
+    /// input has happened. `start_game()` below reinitializes stars again
+    /// itself for the actual run, same as the original's `startGame()` did.
+    pub fn init_stars(&mut self, w: f32, h: f32, is_touch: bool) {
+        entities::init_stars(&mut self.state, viewport(w, h, is_touch));
+    }
+
     pub fn start_game(&mut self, w: f32, h: f32, is_touch: bool) {
         self.state = game::start_game(
             // Reseed from the current rng so a retry-after-game-over isn't
@@ -244,6 +252,14 @@ impl World {
     }
 
     // ---- player ----
+    //
+    // Only `next_tube_player_*` variants exist below, not `old_tube_player_*`
+    // — `state.tube` is left unchanged (still aliasing `old_tube`) for the
+    // entire transition, only reassigned once the transition ends, so the
+    // plain `player_*` getters already reflect the old tube's geometry
+    // throughout both transition phases. Phase 2 of the transition (the
+    // shrink-in) is the one case that needs a *different* tube's projection
+    // of the player.
 
     pub fn player_ax(&self) -> f32 {
         self.state
@@ -286,6 +302,45 @@ impl World {
             .tube
             .map(|t| player_geometry(&t, &self.state.player).visible)
             .unwrap_or(false)
+    }
+
+    // Player geometry projected against `next_tube` specifically, for the
+    // transition's shrink-in phase — see the comment above `player_ax()`.
+    pub fn next_tube_player_ax(&self) -> f32 {
+        self.state
+            .next_tube
+            .map(|t| player_geometry(&t, &self.state.player).ax)
+            .unwrap_or(0.0)
+    }
+    pub fn next_tube_player_ay(&self) -> f32 {
+        self.state
+            .next_tube
+            .map(|t| player_geometry(&t, &self.state.player).ay)
+            .unwrap_or(0.0)
+    }
+    pub fn next_tube_player_bx(&self) -> f32 {
+        self.state
+            .next_tube
+            .map(|t| player_geometry(&t, &self.state.player).bx)
+            .unwrap_or(0.0)
+    }
+    pub fn next_tube_player_by(&self) -> f32 {
+        self.state
+            .next_tube
+            .map(|t| player_geometry(&t, &self.state.player).by)
+            .unwrap_or(0.0)
+    }
+    pub fn next_tube_player_out_x(&self) -> f32 {
+        self.state
+            .next_tube
+            .map(|t| player_geometry(&t, &self.state.player).out_x)
+            .unwrap_or(0.0)
+    }
+    pub fn next_tube_player_out_y(&self) -> f32 {
+        self.state
+            .next_tube
+            .map(|t| player_geometry(&t, &self.state.player).out_y)
+            .unwrap_or(0.0)
     }
 
     // ---- enemies ----

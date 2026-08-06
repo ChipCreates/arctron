@@ -1,11 +1,43 @@
-// Canvas2D drawing functions. Ported verbatim from vortex.html's render
-// section (drawGlowLine, drawTubeWireframe, drawEnemy, drawPlayer,
-// drawTransition, render). Unlike tube/entities/game, this module does touch
-// the canvas — but only through the CanvasRenderingContext2D and viewport
-// passed in by the caller (GameCanvas.tsx), never by reading `window`/DOM
-// itself.
-import type { Tube, Viewport } from './tube';
-import { STATE, type Enemy, type GameState, type Player } from './entities';
+// Canvas2D drawing functions. Reads pre-resolved screen-space data straight
+// out of the WASM engine (typed-array getters, re-fetched fresh every call —
+// see World in wasm.ts) and issues the same draw calls the prototype did.
+// No tube/shape projection math lives here at all — see PLAN.md's
+// Architecture section for why (Rust exposes final points; the one
+// exception is the transition's scaleMul post-scale below, which isn't
+// projection math, just a generic point-scale-toward-center animation
+// transform that has no Rust-side analog to duplicate).
+import type { World } from './wasm';
+import { STATE, stateName } from './wasm';
+import { toHex } from './colors';
+
+interface RenderViewport {
+  w: number;
+  h: number;
+}
+
+interface Points {
+  xs: Float32Array;
+  ys: Float32Array;
+}
+
+interface RingSet {
+  near: Points;
+  mid1: Points;
+  mid2: Points;
+  far: Points;
+}
+
+// Matches the [near, mid1, mid2, far] layout all_ring_points() in
+// engine/src/lib.rs concatenates its output in, each ring (n+1) points.
+function sliceRings(xs: Float32Array, ys: Float32Array, n: number): RingSet {
+  const size = n + 1;
+  return {
+    near: { xs: xs.subarray(0, size), ys: ys.subarray(0, size) },
+    mid1: { xs: xs.subarray(size, size * 2), ys: ys.subarray(size, size * 2) },
+    mid2: { xs: xs.subarray(size * 2, size * 3), ys: ys.subarray(size * 2, size * 3) },
+    far: { xs: xs.subarray(size * 3, size * 4), ys: ys.subarray(size * 3, size * 4) },
+  };
+}
 
 function drawGlowLine(
   ctx: CanvasRenderingContext2D,
@@ -28,56 +60,59 @@ function drawGlowLine(
   ctx.restore();
 }
 
-// A point on `tube`, pushed outward/inward from the tube's own center by
-// `scaleMul`. scaleMul=1 is normal; >1 rushes the wireframe past the screen
-// edges (used for the "flying through" level transition).
-function scaledCorner(tube: Tube, i: number, z: number, scaleMul: number) {
-  const p = tube.corner(i, z);
-  return { x: tube.cx + (p.x - tube.cx) * scaleMul, y: tube.cy + (p.y - tube.cy) * scaleMul };
+// Pushes a point outward/inward from the tube's own center by `scaleMul`.
+// scaleMul=1 is normal; >1 rushes the wireframe past the screen edges (used
+// for the "flying through" level transition). Not projection math — cx/cy
+// and the raw points are already fully resolved by Rust.
+function scalePoint(x: number, y: number, cx: number, cy: number, scaleMul: number) {
+  return { x: cx + (x - cx) * scaleMul, y: cy + (y - cy) * scaleMul };
 }
 
-function drawTubeWireframe(ctx: CanvasRenderingContext2D, tube: Tube, scaleMul: number, alpha: number): void {
+function pathRing(ctx: CanvasRenderingContext2D, ring: Points, cx: number, cy: number, scaleMul: number): void {
+  ctx.beginPath();
+  for (let i = 0; i < ring.xs.length; i++) {
+    const p = scalePoint(ring.xs[i], ring.ys[i], cx, cy, scaleMul);
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  }
+}
+
+function drawTubeWireframe(
+  ctx: CanvasRenderingContext2D,
+  rings: RingSet,
+  n: number,
+  cx: number,
+  cy: number,
+  scaleMul: number,
+  alpha: number,
+): void {
   ctx.save();
   ctx.globalAlpha = alpha;
 
   // far polygon
-  ctx.beginPath();
-  for (let i = 0; i <= tube.n; i++) {
-    const p = scaledCorner(tube, i, 1, scaleMul);
-    if (i === 0) ctx.moveTo(p.x, p.y);
-    else ctx.lineTo(p.x, p.y);
-  }
+  pathRing(ctx, rings.far, cx, cy, scaleMul);
   ctx.strokeStyle = 'rgba(77,252,255,0.35)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
   // mid rings for depth
-  for (const zr of [0.33, 0.66]) {
-    ctx.beginPath();
-    for (let i = 0; i <= tube.n; i++) {
-      const p = scaledCorner(tube, i, zr, scaleMul);
-      if (i === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    }
+  for (const ring of [rings.mid1, rings.mid2]) {
+    pathRing(ctx, ring, cx, cy, scaleMul);
     ctx.strokeStyle = 'rgba(77,252,255,0.14)';
     ctx.lineWidth = 1;
     ctx.stroke();
   }
 
-  // spokes
-  for (let i = 0; i < tube.n; i++) {
-    const near = scaledCorner(tube, i, 0, scaleMul);
-    const far = scaledCorner(tube, i, 1, scaleMul);
+  // spokes — near[i] to far[i]; ring arrays are n+1 long (closed polygon,
+  // point 0 === point n), so n spokes covers every corner once
+  for (let i = 0; i < n; i++) {
+    const near = scalePoint(rings.near.xs[i], rings.near.ys[i], cx, cy, scaleMul);
+    const far = scalePoint(rings.far.xs[i], rings.far.ys[i], cx, cy, scaleMul);
     drawGlowLine(ctx, near.x, near.y, far.x, far.y, 'rgba(77,252,255,0.55)', 1.4);
   }
 
   // near rim
-  ctx.beginPath();
-  for (let i = 0; i <= tube.n; i++) {
-    const p = scaledCorner(tube, i, 0, scaleMul);
-    if (i === 0) ctx.moveTo(p.x, p.y);
-    else ctx.lineTo(p.x, p.y);
-  }
+  pathRing(ctx, rings.near, cx, cy, scaleMul);
   ctx.strokeStyle = '#4dfcff';
   ctx.shadowColor = '#4dfcff';
   ctx.shadowBlur = 12;
@@ -87,49 +122,58 @@ function drawTubeWireframe(ctx: CanvasRenderingContext2D, tube: Tube, scaleMul: 
   ctx.restore();
 }
 
-function drawEnemy(ctx: CanvasRenderingContext2D, pos: { x: number; y: number }, en: Enemy): void {
-  const s = 12 + (1 - en.z) * 10;
+function drawEnemy(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  typeCode: number,
+  colorHex: string,
+): void {
   ctx.save();
-  ctx.translate(pos.x, pos.y);
-  ctx.strokeStyle = en.color;
-  ctx.fillStyle = en.color;
-  ctx.shadowColor = en.color;
+  ctx.translate(x, y);
+  ctx.strokeStyle = colorHex;
+  ctx.fillStyle = colorHex;
+  ctx.shadowColor = colorHex;
   ctx.shadowBlur = 10;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  if (en.type === 'talon') {
-    ctx.moveTo(0, -s);
-    ctx.lineTo(s * 0.8, 0);
-    ctx.lineTo(0, s);
-    ctx.lineTo(-s * 0.8, 0);
+  if (typeCode === 0) {
+    // talon
+    ctx.moveTo(0, -size);
+    ctx.lineTo(size * 0.8, 0);
+    ctx.lineTo(0, size);
+    ctx.lineTo(-size * 0.8, 0);
     ctx.closePath();
     ctx.stroke();
-  } else if (en.type === 'bulwark') {
-    ctx.rect(-s * 0.8, -s * 0.8, s * 1.6, s * 1.6);
+  } else if (typeCode === 1) {
+    // bulwark
+    ctx.rect(-size * 0.8, -size * 0.8, size * 1.6, size * 1.6);
     ctx.stroke();
   } else {
     // lancer
-    ctx.moveTo(0, -s);
-    ctx.lineTo(s * 0.7, s * 0.7);
-    ctx.lineTo(-s * 0.7, s * 0.7);
+    ctx.moveTo(0, -size);
+    ctx.lineTo(size * 0.7, size * 0.7);
+    ctx.lineTo(-size * 0.7, size * 0.7);
     ctx.closePath();
     ctx.stroke();
   }
   ctx.restore();
 }
 
-function drawPlayer(ctx: CanvasRenderingContext2D, tube: Tube, player: Player): void {
-  const pos = player.fLane;
-  const a = tube.corner(pos, 0);
-  const b = tube.corner(pos + 1, 0);
-  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-  const dx = b.x - a.x, dy = b.y - a.y;
+function drawPlayer(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  outX: number,
+  outY: number,
+): void {
+  const mx = (ax + bx) / 2, my = (ay + by) / 2;
+  const dx = bx - ax, dy = by - ay;
   const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len, ny = dx / len; // outward normal (roughly)
-  const outX = mx + nx * 12, outY = my + ny * 12;
-
-  const flicker = player.invuln > 0 ? Math.sin(player.invuln * 30) > 0 : true;
-  if (!flicker) return;
+  const nx = -dy / len, ny = dx / len;
 
   ctx.save();
   ctx.strokeStyle = '#fff';
@@ -138,9 +182,9 @@ function drawPlayer(ctx: CanvasRenderingContext2D, tube: Tube, player: Player): 
   ctx.shadowBlur = 14;
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.moveTo(a.x, a.y);
+  ctx.moveTo(ax, ay);
   ctx.lineTo(outX, outY);
-  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(bx, by);
   ctx.lineTo(mx - nx * 4, my - ny * 4);
   ctx.closePath();
   ctx.stroke();
@@ -157,28 +201,50 @@ function drawPlayer(ctx: CanvasRenderingContext2D, tube: Tube, player: Player): 
 // Phase 2 (0.5 -> 1): a white warp-flash marks arrival, then the next
 // level's (possibly differently-shaped/segmented) tube shrinks in from an
 // oversized start down to its resting size.
-function drawTransition(ctx: CanvasRenderingContext2D, g: GameState, viewport: Viewport): void {
-  const oldTube = g.oldTube!;
-  const nextTube = g.nextTube!;
-  const flyT = Math.min(1, g.transTimer / g.transDur);
-  oldTube.layout(viewport);
-  nextTube.layout(viewport);
+function drawTransition(world: World, ctx: CanvasRenderingContext2D, viewport: RenderViewport): void {
+  const flyT = Math.min(1, world.trans_timer() / world.trans_dur());
+  const cx = world.cx();
+  const cy = world.cy();
 
   if (flyT < 0.5) {
+    const n = world.old_tube_n();
+    const rings = sliceRings(world.old_tube_ring_xs(), world.old_tube_ring_ys(), n);
     const t1 = flyT / 0.5;
     const zoom = 1 + t1 * t1 * 16;
     for (let k = 3; k >= 0; k--) {
       const echoScale = zoom * (1 - k * 0.16);
       if (echoScale <= 0.05) continue;
       const echoAlpha = Math.max(0, 1 - t1 * 0.85) * (1 - k * 0.22);
-      drawTubeWireframe(ctx, oldTube, echoScale, echoAlpha * 0.7);
+      drawTubeWireframe(ctx, rings, n, cx, cy, echoScale, echoAlpha * 0.7);
     }
-    if (!g.player.dead) drawPlayer(ctx, oldTube, g.player);
+    if (world.player_visible()) {
+      drawPlayer(
+        ctx,
+        world.player_ax(),
+        world.player_ay(),
+        world.player_bx(),
+        world.player_by(),
+        world.player_out_x(),
+        world.player_out_y(),
+      );
+    }
   } else {
+    const n = world.next_tube_n();
+    const rings = sliceRings(world.next_tube_ring_xs(), world.next_tube_ring_ys(), n);
     const t2 = (flyT - 0.5) / 0.5;
     const introScale = 1 + (1 - t2) * 2.4;
-    drawTubeWireframe(ctx, nextTube, introScale, Math.min(1, t2 * 1.7));
-    if (!g.player.dead) drawPlayer(ctx, nextTube, g.player);
+    drawTubeWireframe(ctx, rings, n, cx, cy, introScale, Math.min(1, t2 * 1.7));
+    if (world.player_visible()) {
+      drawPlayer(
+        ctx,
+        world.next_tube_player_ax(),
+        world.next_tube_player_ay(),
+        world.next_tube_player_bx(),
+        world.next_tube_player_by(),
+        world.next_tube_player_out_x(),
+        world.next_tube_player_out_y(),
+      );
+    }
     if (t2 < 0.14) {
       ctx.save();
       ctx.globalAlpha = 1 - t2 / 0.14;
@@ -195,83 +261,103 @@ function drawTransition(ctx: CanvasRenderingContext2D, g: GameState, viewport: V
   ctx.shadowBlur = 16;
   ctx.font = 'bold ' + Math.round(Math.min(viewport.w, viewport.h) * 0.09) + 'px monospace';
   ctx.globalAlpha = Math.sin(flyT * Math.PI);
-  ctx.fillText('LEVEL ' + (g.level + 1), viewport.w / 2, viewport.h / 2);
+  ctx.fillText('LEVEL ' + (world.level() + 1), viewport.w / 2, viewport.h / 2);
   ctx.restore();
 }
 
-export function render(ctx: CanvasRenderingContext2D, g: GameState, viewport: Viewport): void {
+export function render(world: World, ctx: CanvasRenderingContext2D, viewport: RenderViewport): void {
   ctx.clearRect(0, 0, viewport.w, viewport.h);
 
   // background
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, viewport.w, viewport.h);
-  for (const s of g.stars) {
-    ctx.globalAlpha = s.a;
+  const starXs = world.star_xs();
+  const starYs = world.star_ys();
+  const starRs = world.star_rs();
+  const starAs = world.star_as();
+  for (let i = 0; i < starXs.length; i++) {
+    ctx.globalAlpha = starAs[i];
     ctx.fillStyle = '#8fd8ff';
-    ctx.fillRect(s.x, s.y, s.r, s.r);
+    ctx.fillRect(starXs[i], starYs[i], starRs[i], starRs[i]);
   }
   ctx.globalAlpha = 1;
 
-  if (g.state === STATE.START || !g.tube) return;
+  const state = stateName(world.state());
+  const n = world.tube_n();
+  if (state === STATE.START || n === 0) return;
 
   let shakeX = 0, shakeY = 0;
-  if (g.shakeT > 0) {
-    shakeX = (Math.random() - 0.5) * 10 * g.shakeT;
-    shakeY = (Math.random() - 0.5) * 10 * g.shakeT;
+  const shakeT = world.shake_t();
+  if (shakeT > 0) {
+    shakeX = (Math.random() - 0.5) * 10 * shakeT;
+    shakeY = (Math.random() - 0.5) * 10 * shakeT;
   }
   ctx.save();
   ctx.translate(shakeX, shakeY);
 
-  if (g.state === STATE.TRANS) {
-    drawTransition(ctx, g, viewport);
+  if (state === STATE.TRANS) {
+    drawTransition(world, ctx, viewport);
     ctx.restore();
     return;
   }
 
-  const tube = g.tube;
-  drawTubeWireframe(ctx, tube, 1, 1);
+  const cx = world.cx();
+  const cy = world.cy();
+  const rings = sliceRings(world.tube_ring_xs(), world.tube_ring_ys(), n);
+  drawTubeWireframe(ctx, rings, n, cx, cy, 1, 1);
 
   // spikes
-  for (let i = 0; i < tube.n; i++) {
-    const sp = g.spikes[i];
-    if (!sp) continue;
-    const a = tube.laneMid(i, 1);
-    const b = tube.laneMid(i, sp.tipZ);
-    drawGlowLine(ctx, a.x, a.y, b.x, b.y, '#ffb020', 3);
+  const spX1 = world.spike_x1s(), spY1 = world.spike_y1s();
+  const spX2 = world.spike_x2s(), spY2 = world.spike_y2s();
+  for (let i = 0; i < spX1.length; i++) {
+    drawGlowLine(ctx, spX1[i], spY1[i], spX2[i], spY2[i], '#ffb020', 3);
   }
 
   // enemies
-  for (const en of g.enemies) {
-    const pos = tube.laneMid(en.lane, en.z);
-    drawEnemy(ctx, pos, en);
+  const enX = world.enemy_xs(), enY = world.enemy_ys(), enSize = world.enemy_sizes();
+  const enType = world.enemy_types(), enColor = world.enemy_colors();
+  for (let i = 0; i < enX.length; i++) {
+    drawEnemy(ctx, enX[i], enY[i], enSize[i], enType[i], toHex(enColor[i]));
   }
 
   // bullets
-  for (const b of g.bullets) {
-    const p1 = tube.laneMid(b.lane, Math.max(0, b.z - 0.03));
-    const p2 = tube.laneMid(b.lane, b.z);
-    drawGlowLine(ctx, p1.x, p1.y, p2.x, p2.y, '#ffffff', 3);
+  const bX1 = world.bullet_x1s(), bY1 = world.bullet_y1s();
+  const bX2 = world.bullet_x2s(), bY2 = world.bullet_y2s();
+  for (let i = 0; i < bX1.length; i++) {
+    drawGlowLine(ctx, bX1[i], bY1[i], bX2[i], bY2[i], '#ffffff', 3);
   }
 
   // particles
-  for (const p of g.particles) {
-    ctx.globalAlpha = Math.max(0, 1 - p.age / p.life);
-    ctx.fillStyle = p.color;
-    ctx.shadowColor = p.color;
+  const pX = world.particle_xs(), pY = world.particle_ys();
+  const pAge = world.particle_ages(), pLife = world.particle_lifes(), pColor = world.particle_colors();
+  for (let i = 0; i < pX.length; i++) {
+    const colorHex = toHex(pColor[i]);
+    ctx.globalAlpha = Math.max(0, 1 - pAge[i] / pLife[i]);
+    ctx.fillStyle = colorHex;
+    ctx.shadowColor = colorHex;
     ctx.shadowBlur = 6;
-    ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+    ctx.fillRect(pX[i] - 1.5, pY[i] - 1.5, 3, 3);
   }
   ctx.globalAlpha = 1;
   ctx.shadowBlur = 0;
 
   // player
-  if (!g.player.dead) {
-    drawPlayer(ctx, tube, g.player);
+  if (world.player_visible()) {
+    drawPlayer(
+      ctx,
+      world.player_ax(),
+      world.player_ay(),
+      world.player_bx(),
+      world.player_by(),
+      world.player_out_x(),
+      world.player_out_y(),
+    );
   }
 
   // zap flash
-  if (g.zapFlashT > 0) {
-    ctx.fillStyle = 'rgba(255,47,214,' + ((g.zapFlashT / 0.35) * 0.35) + ')';
+  const zapFlashT = world.zap_flash_t();
+  if (zapFlashT > 0) {
+    ctx.fillStyle = 'rgba(255,47,214,' + ((zapFlashT / 0.35) * 0.35) + ')';
     ctx.fillRect(0, 0, viewport.w, viewport.h);
   }
 
