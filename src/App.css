@@ -60,6 +60,36 @@ canvas {
   text-shadow: 0 0 6px var(--neon-mag);
 }
 
+/* Mute/pause buttons (Phase 5, new) — sit below #hud's score row so they
+   don't crowd its space-between layout. */
+#hud-controls {
+  position: fixed;
+  top: 42px;
+  right: 16px;
+  z-index: 9;
+  display: flex;
+  gap: 8px;
+  pointer-events: all;
+}
+
+.hud-btn {
+  background: transparent;
+  border: 1px solid var(--neon-cyan);
+  color: var(--neon-cyan);
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 10px;
+  letter-spacing: 1px;
+  border-radius: 3px;
+  opacity: 0.75;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hud-btn:active {
+  opacity: 1;
+}
+
 #overlay {
   position: fixed;
   inset: 0;

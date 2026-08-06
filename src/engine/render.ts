@@ -361,5 +361,14 @@ export function render(world: World, ctx: CanvasRenderingContext2D, viewport: Re
     ctx.fillRect(0, 0, viewport.w, viewport.h);
   }
 
+  // hit-stop flash (Phase 5) — HIT_FLASH_DUR must match engine/src/game.rs's
+  // constant of the same name for the fade-out to look right.
+  const HIT_FLASH_DUR = 0.08;
+  const flashT = world.flash_t();
+  if (flashT > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,' + ((flashT / HIT_FLASH_DUR) * 0.5) + ')';
+    ctx.fillRect(0, 0, viewport.w, viewport.h);
+  }
+
   ctx.restore();
 }

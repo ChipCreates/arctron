@@ -160,11 +160,9 @@ pub struct GameState {
     pub trans_timer: f32,
     pub trans_dur: f32,
     pub shake_t: f32,
-    // Decayed every frame like the original, but — same as in the original
-    // prototype — nothing currently sets it to a nonzero value or reads it
-    // in rendering. Possibly reserved for a future hit-flash effect
-    // (PLAN.md Phase 5's hit-stop). Kept for structural fidelity; harmless
-    // if never wired up.
+    // Decayed every frame like the original (which never set it to a
+    // nonzero value — dead code there). Set on an enemy kill (game.rs) to
+    // drive Phase 5's hit-stop flash.
     pub flash_t: f32,
     pub zap_flash_t: f32,
     pub time: f32,
@@ -252,6 +250,14 @@ pub fn setup_level(g: &mut GameState, viewport: Viewport, n: Option<u32>) {
     g.spawn_interval = (1.4 - g.level as f32 * 0.06).max(0.45);
 }
 
+// User-directed difficulty tuning: the original's climb speed (matched
+// exactly below, pre-multiplier) felt far too fast to react to during
+// actual play-testing, even though it's a faithful port of vortex.html's
+// formula. This is a deliberate, explicit deviation from the "preserve
+// vortex.html exactly" brief — not a bug fix — requested after hands-on
+// testing on the Linux build. Tune this one constant to adjust further.
+const ENEMY_SPEED_MUL: f32 = 0.2;
+
 pub fn spawn_enemy(g: &mut GameState) {
     let n = match &g.tube {
         Some(tube) => tube.n,
@@ -268,7 +274,8 @@ pub fn spawn_enemy(g: &mut GameState) {
     };
     let speed = (0.16 + g.level as f32 * 0.012)
         * (if kind == EnemyType::Bulwark { 0.7 } else { 1.0 })
-        * (0.9 + g.rng.next_f32() * 0.3);
+        * (0.9 + g.rng.next_f32() * 0.3)
+        * ENEMY_SPEED_MUL;
     let color = match kind {
         EnemyType::Talon => ColorKind::Magenta,
         EnemyType::Bulwark => ColorKind::Green,

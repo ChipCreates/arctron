@@ -18,6 +18,9 @@ const PREVENT_DEFAULT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Arr
 // Keys that fire/start (vortex.html:539,541: ' '/Control fire-or-start, Enter start-only).
 const ACTIVATE_KEYS = new Set([' ', 'Control', 'Enter']);
 
+// Pause toggle (new — not in the original, Phase 5 Step 5.3).
+const PAUSE_KEYS = new Set(['Escape', 'p', 'P']);
+
 // vortex.html:572 — lower = faster rotation per pixel of swipe. Unchanged.
 const PX_PER_LANE = 22;
 
@@ -37,13 +40,14 @@ export class InputManager {
   private gamepadZapHeld = false; // previous-poll state, for edge detection
 
   /** Attaches window keyboard listeners; returns a cleanup function. */
-  attach(onActivate: () => void): () => void {
+  attach(onActivate: () => void, onPauseToggle: () => void): () => void {
     const onKeyDown = (e: KeyboardEvent) => {
       ensureAudio();
       if (PREVENT_DEFAULT_KEYS.has(e.key)) e.preventDefault();
       this.keys[e.key] = true;
       if (e.key === 'Shift') this.keyZapQueued = true;
       if (ACTIVATE_KEYS.has(e.key)) onActivate();
+      if (PAUSE_KEYS.has(e.key) && !e.repeat) onPauseToggle();
     };
     const onKeyUp = (e: KeyboardEvent) => {
       this.keys[e.key] = false;

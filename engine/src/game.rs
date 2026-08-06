@@ -16,6 +16,12 @@ use crate::tube::{Point, Shape, Tube, Viewport, SHAPES};
 /// (GameCanvas.tsx), per AGENTS.md's fixed-timestep rule.
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 
+/// Phase 5 hit-stop: brief white flash on an enemy kill, timed to roughly
+/// coincide with GameCanvas.tsx's ~40ms real-time freeze on the same event
+/// (`flash_t` was ported from the original's dormant, never-set field —
+/// see entities.rs).
+const HIT_FLASH_DUR: f32 = 0.08;
+
 pub fn start_game(seed: u64, viewport: Viewport) -> GameState {
     let mut g = crate::entities::new_game(seed);
     crate::entities::init_stars(&mut g, viewport);
@@ -175,7 +181,8 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
 
     // input: movement — continuous fLane driven by keyboard here.
     let mv_speed = 9.0; // lanes / sec
-    if g.input.dir != 0 && !g.player.dead {
+    let moving_by_dir = g.input.dir != 0 && !g.player.dead;
+    if moving_by_dir {
         let n = tube.n as f32;
         g.player.f_lane += g.input.dir as f32 * mv_speed * dt;
         g.player.f_lane = ((g.player.f_lane % n) + n) % n;
@@ -186,13 +193,39 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
     // scaled by it, then consumed — a single frame can run several fixed
     // ticks under the accumulator, and this is an edge-triggered delta
     // (like zap_queued below), not a held/rate-limited input like dir.
-    if g.input.f_lane_delta != 0.0 && !g.player.dead {
+    let moving_by_pad = g.input.f_lane_delta != 0.0 && !g.player.dead;
+    if moving_by_pad {
         let n = tube.n as f32;
         g.player.f_lane += g.input.f_lane_delta;
         g.player.f_lane = ((g.player.f_lane % n) + n) % n;
         g.player.lane = tube.wrap(g.player.f_lane.round() as i32);
     }
     g.input.f_lane_delta = 0.0;
+    // User-requested (2026-08-06): movement itself stays continuous/smooth,
+    // but once there's no active movement input, ease fLane the rest of the
+    // way to the nearest lane rather than leaving the player resting at
+    // whatever fractional lane position it happened to stop at — otherwise
+    // the visible player marker can sit visibly off-center from the lane
+    // it's about to fire/collide in. Not in the original.
+    if !moving_by_dir && !moving_by_pad && !g.player.dead {
+        let n = tube.n as f32;
+        let cur = g.player.f_lane;
+        let nearest = ((cur.round() % n) + n) % n;
+        let mut diff = nearest - cur;
+        if diff > n / 2.0 {
+            diff -= n;
+        } else if diff < -n / 2.0 {
+            diff += n;
+        }
+        const SNAP_RATE: f32 = 14.0; // lanes / sec ease-in rate toward the nearest lane
+        if diff.abs() < 0.02 {
+            g.player.f_lane = nearest;
+        } else {
+            g.player.f_lane += diff.signum() * diff.abs().min(SNAP_RATE * dt);
+            g.player.f_lane = ((g.player.f_lane % n) + n) % n;
+        }
+        g.player.lane = tube.wrap(g.player.f_lane.round() as i32);
+    }
     if g.input.firing {
         try_fire_throttled(g, dt);
     }
@@ -359,6 +392,7 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         g.kills_this_level += 1;
         spawn_burst(g, pos, color, 10);
         g.events.push(EngineEvent::Hit);
+        g.flash_t = HIT_FLASH_DUR;
     }
     g.bullets.retain(|b| !b.dead);
     g.enemies.retain(|e| !e.dead);

@@ -2,11 +2,12 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { World, STATE, stateName, type GameStateName } from '../engine/wasm';
 import { render } from '../engine/render';
 import { isTouchDevice, type InputManager } from '../platform/input';
-import { drainEvents } from '../platform/audio';
+import { drainEvents, containsHitEvent } from '../platform/audio';
 import { haptics } from '../platform';
 
 export interface GameCanvasHandle {
   requestStart: () => void;
+  togglePause: () => void;
 }
 
 export interface HudSnapshot {
@@ -19,6 +20,7 @@ export interface HudSnapshot {
 interface GameCanvasProps {
   onHud: (hud: HudSnapshot) => void;
   onGameState: (state: GameStateName) => void;
+  onPauseChange: (paused: boolean) => void;
   inputManager: InputManager;
 }
 
@@ -27,6 +29,11 @@ const FIXED_DT = 1 / 60;
 // Caps how many catch-up ticks run in one real frame, so a backgrounded
 // tab/slow frame can't spiral into simulating minutes of game time at once.
 const MAX_STEPS_PER_FRAME = 5;
+// Hit-stop (Phase 5, new): real-time freeze on an enemy kill. Shorter than
+// engine/src/game.rs's HIT_FLASH_DUR (0.08s) on purpose — the flash stays
+// fully visible through the whole freeze, then fades over a few more real
+// frames once ticking resumes, instead of fading mid-freeze.
+const HIT_STOP_MS = 40;
 
 interface Viewport {
   w: number;
@@ -35,17 +42,24 @@ interface Viewport {
 }
 
 const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { onHud, onGameState, inputManager },
+  { onHud, onGameState, onPauseChange, inputManager },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<World | null>(null);
   const viewportRef = useRef<Viewport>({ w: 0, h: 0, isTouch: false });
+  // Owned by the effect below (it needs to reset the accumulator/last-frame
+  // vars on resume); the imperative handle just reads/calls through these.
+  const pausedRef = useRef(false);
+  const setPausedRef = useRef<(next: boolean) => void>(() => {});
 
   useImperativeHandle(ref, () => ({
     requestStart() {
       const { w, h, isTouch } = viewportRef.current;
       worldRef.current?.start_game(w, h, isTouch);
+    },
+    togglePause() {
+      setPausedRef.current(!pausedRef.current);
     },
   }));
 
@@ -83,7 +97,32 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
         world.start_game(w, h, touch);
       }
     }
-    const detachInput = inputManager.attach(onActivate);
+    // Pause (Phase 5, new — not in the original). Gated to only take effect
+    // while actually playing, and resuming discards accumulator/last-frame
+    // state so no catch-up burst of ticks happens for time spent paused.
+    function setPaused(next: boolean) {
+      if (next === pausedRef.current) return;
+      if (next) {
+        const w = worldRef.current;
+        if (!w || stateName(w.state()) !== STATE.PLAY) return;
+      } else {
+        accumulator = 0;
+        last = performance.now();
+      }
+      pausedRef.current = next;
+      onPauseChange(next);
+    }
+    setPausedRef.current = setPaused;
+    function onVisibilityChange() {
+      if (document.hidden) setPaused(true);
+    }
+    function onBlur() {
+      setPaused(true);
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onBlur);
+
+    const detachInput = inputManager.attach(onActivate, () => setPaused(!pausedRef.current));
 
     // Boot into the idle start-screen state — a star field with no tube yet,
     // matching the prototype's `game = newGame(); initStars(game);` before
@@ -98,6 +137,7 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
     let last = performance.now();
     let accumulator = 0;
     let hudAccum = 0;
+    let hitStopUntil = 0;
 
     function loop(now: number) {
       const frameDt = Math.min(0.25, (now - last) / 1000);
@@ -109,22 +149,30 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
         const { dir, fLaneDelta, firing, zapQueued } = inputManager.sample();
         w.set_input(dir, fLaneDelta, firing, zapQueued);
 
-        // Fixed-timestep accumulator: step the simulation in fixed 1/60s
-        // chunks regardless of display refresh rate (AGENTS.md).
-        accumulator += frameDt;
-        let steps = 0;
-        while (accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
-          w.tick(vw, vh, touch);
-          accumulator -= FIXED_DT;
-          steps++;
-        }
-        if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
+        // Manual pause and hit-stop both work the same way: skip
+        // accumulating real time and skip ticking, so simulation time
+        // simply doesn't pass while frozen — no catch-up burst either way.
+        if (!pausedRef.current && now >= hitStopUntil) {
+          // Fixed-timestep accumulator: step the simulation in fixed 1/60s
+          // chunks regardless of display refresh rate (AGENTS.md).
+          accumulator += frameDt;
+          let steps = 0;
+          while (accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+            w.tick(vw, vh, touch);
+            accumulator -= FIXED_DT;
+            steps++;
+          }
+          if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
 
-        // Drained once per real frame (not per tick) — a single frame can
-        // run several fixed ticks, and events from all of them queue up
-        // together in World until this call clears them.
-        const events = w.take_events();
-        if (events.length > 0) drainEvents(events, haptics);
+          // Drained once per real frame (not per tick) — a single frame can
+          // run several fixed ticks, and events from all of them queue up
+          // together in World until this call clears them.
+          const events = w.take_events();
+          if (events.length > 0) {
+            drainEvents(events, haptics);
+            if (containsHitEvent(events)) hitStopUntil = now + HIT_STOP_MS;
+          }
+        }
 
         render(w, ctx!, { w: vw, h: vh });
 
@@ -151,11 +199,13 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
       window.removeEventListener('orientationchange', onOrientationChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onBlur);
       detachInput();
       worldRef.current?.free();
       worldRef.current = null;
     };
-  }, [onHud, onGameState, inputManager]);
+  }, [onHud, onGameState, onPauseChange, inputManager]);
 
   return <canvas ref={canvasRef} id="c" />;
 });

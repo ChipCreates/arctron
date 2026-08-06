@@ -475,11 +475,94 @@ silently included, since its origin is unexplained.
 ### Step 5.6 — Title screen score display
 - Task 5.6.1: Show last score + best score on the start overlay.
 
-### Checkpoint 5
-Standard checkpoint procedure. Manual verification = play a full session, confirm high score
-persists across an app restart, mute silences all audio, pause works both manually and on
-tab/app-switch, hit-stop and haptics fire on kills. Commit: "Phase 5: polish — persistence,
-mute, pause, hit-stop, haptics, title screen scores." Push, stop, ask.
+### Checkpoint 5 — done
+
+All 6 steps landed. `platform/storage.ts` now defines `SaveDataV1 { version, highScore,
+muted }` with `normalizeSaveData()` merging a loaded (possibly partial/older) payload over
+defaults — the forward-compatible load logic deferred from Phase 4. `App.tsx` loads it once on
+mount, writes a new high score on the PLAY→OVER transition (keyed on `gameState` alone, not
+`hud.score`, so it fires once per game-over rather than on every HUD update while the overlay
+is up), and `StartScreen.tsx` shows `LAST {lastScore} · BEST {bestScore}` (hidden until a
+score exists, so a fresh install doesn't show "BEST 0"). Mute is a HUD button
+(`Hud.tsx`/`#hud-controls`, positioned below the score row so it doesn't disturb `#hud`'s
+`space-between` layout) backed by `audio.ts`'s `setMuted()`, which gates `beep()` and zeroes
+the music gain node — haptics is a separate channel, intentionally unaffected. Pause is
+`Escape`/`p` (`InputManager.attach`'s third callback) or the HUD PAUSE/RESUME button
+(`GameCanvas`'s `togglePause()` imperative-handle method); `document.visibilitychange` and
+`window.blur` both auto-pause (no auto-resume — matches the plan's replacement for the
+original's broken `PAUSED_BY_VIS` stub, a genuine bug there:
+`game.state = STATE.PAUSED_BY_VIS = true` assigns `true` to `game.state`, not a real pause
+state, due to chained-assignment precedence). Resuming discards the accumulator and resets
+`last = performance.now()`, so paused wall-clock time never turns into a catch-up tick burst.
+Hit-stop reuses the original's dormant `flash_t` field (never set in vortex.html — see the
+existing comment in `entities.rs`), now set to `HIT_FLASH_DUR = 0.08s` on every `Hit` event;
+`GameCanvas.tsx` freezes the accumulator for `HIT_STOP_MS = 40ms` (shorter than the flash
+duration on purpose, so the flash stays fully visible through the whole freeze and only starts
+fading once ticking resumes) using the exact same skip-accumulating mechanism as manual pause.
+Haptics-on-hit was already wired in Phase 4's `drainEvents()` (hit/zap/death → light/medium/
+heavy) — Step 5.5 was a no-op confirmation, not new code.
+
+Mid-checkpoint, hands-on play on the Linux build surfaced three issues fixed in this same
+commit, all outside the original 6 steps:
+- **Background music silently failed to play on the Linux (WebKitGTK) build**, despite working
+  on the web/Android builds — SFX (WebAudio oscillators) worked fine, only the `<audio
+  src="...">` element failed silently. Root cause judged to be WebKitGTK's stricter handling of
+  the range/streaming requests a media element issues against Tauri's bundled-asset protocol,
+  vs. a plain `fetch()` (which every other asset, including JS/wasm, already used
+  successfully). Fixed by rewriting music playback in `audio.ts` to `fetch()` +
+  `AudioContext.decodeAudioData()` + an `AudioBufferSourceNode`/`GainNode` — the same pathway
+  already proven to work for SFX everywhere, sidestepping `<audio>`-element quirks entirely.
+  Confirmed fixed on the Linux build by the user directly.
+- **Enemy climb speed felt far too fast to react to** on actual hands-on play, despite matching
+  `vortex.html`'s formula exactly (independently verified via a `performance.now()`-based
+  timing harness against the live engine state: ~6.4s real time for an undefended player to
+  take damage at level 1, consistent with the formula's ~4.85–6.5s theoretical range — so this
+  was never a fixed-timestep/tick-rate bug, just the original's actual pacing). Per explicit
+  user direction ("slow them way down" / "even slower"), added `ENEMY_SPEED_MUL = 0.2` in
+  `entities.rs`'s `spawn_enemy()` — a deliberate, labeled deviation from the "preserve
+  vortex.html exactly" brief, not a bug fix, tunable via that one constant.
+- **The player marker visibly sat off-center from its lane after stopping to fire** — continuous
+  `fLane` (preserved behavior #2) has no snap-to-lane by default, so the visual position and
+  the integer `lane` used for firing/collision could differ by up to half a lane whenever
+  keyboard/swipe movement stopped mid-lane. Per user direction ("movement needs to remain
+  constant, just aligned on the lanes"), `game.rs`'s `tick()` now eases `f_lane` toward the
+  nearest lane at `SNAP_RATE = 14` lanes/sec whenever there's no active movement input this
+  tick — movement itself is unchanged while actively rotating; only the idle rest position is
+  affected. New behavior, not in the original.
+
+A process note on the debugging path to the music fix: diagnosing it required triggering a
+real user gesture inside the native Tauri window without any X11 input-automation tooling
+available (no `xdotool`/`ydotool`/`wmctrl` on this machine). Used a temporary `.setup()` hook
+in `src-tauri/src/lib.rs` (`window.eval()` to auto-click the start overlay, later extended with
+a temporary `debug_report` Tauri command + `withGlobalTauri: true` in `tauri.conf.json` to
+report timing measurements back to the Rust process's stdout) — all reverted before this
+commit, confirmed via `git diff` showing `lib.rs`/`tauri.conf.json` byte-identical to the prior
+commit and a repo-wide grep for `__vortex`/`debug_report`/`withGlobalTauri` turning up nothing.
+While that instrumentation was still in place mid-session, a `cargo build` invoked directly
+(bypassing the `tauri build` CLI wrapper, used only to speed up the debug/rebuild loop) caused
+the app to try loading `tauri.conf.json`'s dev-only `devUrl` (`http://localhost:1420`) instead
+of the bundled frontend — a debug-profile default of the raw Cargo build, unrelated to the eval
+hook itself — which is what the user saw as "crashing and not producing a display." Resolved by
+rebuilding through `npm run tauri build -- --debug --no-bundle` (the same command used for
+every other manual Linux verification in this project) rather than raw `cargo build` going
+forward.
+
+Verified: `cargo test` (5/5, all existing assertions unaffected by the difficulty/snap tuning
+since the test fixtures construct enemies directly rather than through `spawn_enemy()`) and
+`cargo clippy` clean for both `engine/` and `src-tauri/`; `npx tsc --noEmit` and `npx vite
+build` clean. Manual, via headless-Chrome CDP against the web build (temporary DEV-only
+`window.__vortexWorld` hook, reverted): storage round-trip (including a simulated app restart —
+new page load, same IndexedDB — correctly showing a seeded `BEST 9999` on the start screen),
+mute silencing oscillator creation and un-muting restoring it, pause via both `Escape` and the
+HUD button (and resume via the HUD button), visibility-based auto-pause (via a simulated
+`document.hidden` override + dispatched `visibilitychange`), and hit-stop/haptics firing on two
+*organically-triggered* kills during a real sweep-fire sequence (score 0→250, exactly two
+`'light'` haptic calls recorded — not forced via any debug hook). Linux: native Tauri debug
+build compiles, launches, and was hands-on played by the user directly, who confirmed the audio
+fix and both tuning changes. Android: not independently rebuilt this phase — no
+Android-specific code changed (this phase is JS/TS plus one small, target-agnostic Rust engine
+addition already covered by `cargo test`/`clippy`), relying on Phases 3–4's already-verified
+native pipeline. IP-hygiene grep clean.
 
 ---
 

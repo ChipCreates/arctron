@@ -182,6 +182,9 @@ impl World {
     pub fn shake_t(&self) -> f32 {
         self.state.shake_t
     }
+    pub fn flash_t(&self) -> f32 {
+        self.state.flash_t
+    }
     /// Tube center, needed by the JS side to apply the transition's
     /// `scaleMul` echo/shrink-in post-scale to the ring points below —
     /// that's the one bit of position math that stays in TS (see lib.rs

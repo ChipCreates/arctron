@@ -12,10 +12,70 @@ const MUSIC_SRC = '/sounds/music/background-music.mp3';
 const MUSIC_VOLUME = 0.35;
 
 let actx: AudioContext | null = null;
-let music: HTMLAudioElement | null = null;
+let muted = false;
 
-// Must be called from a user-gesture handler (browsers block AudioContext/
-// <audio> autoplay otherwise) — matches the original's ensureAudio() calls
+// Music plays through the same AudioContext as the SFX (an
+// AudioBufferSourceNode + GainNode), fetched and decoded once, rather than
+// through an <audio> element — the Tauri desktop build's webview
+// (WebKitGTK on Linux) failed to play an <audio src="..."> pointed at a
+// bundled asset (silently: the underlying tauri://-protocol asset serving
+// doesn't handle the range/streaming requests a media element issues the
+// same way a plain fetch() does), while `fetch()`-based loading of every
+// other bundled asset — including this same file, decoded below — works
+// identically across web/Android/Linux. Routing music through WebAudio
+// sidesteps that whole class of <audio>-element quirks (autoplay policy
+// differences, protocol range-request handling) since it's the exact same
+// pathway already proven to work for SFX everywhere.
+let musicBuffer: AudioBuffer | null = null;
+let musicLoadPromise: Promise<void> | null = null;
+let musicSource: AudioBufferSourceNode | null = null;
+let musicGain: GainNode | null = null;
+
+// New (not in the original) — Phase 5 Step 5.2. Silences SFX and music;
+// haptics is a separate channel and unaffected.
+export function setMuted(next: boolean): void {
+  muted = next;
+  if (musicGain) musicGain.gain.value = muted ? 0 : MUSIC_VOLUME;
+}
+
+export function isMuted(): boolean {
+  return muted;
+}
+
+function loadMusicBuffer(): Promise<void> {
+  if (!actx) return Promise.resolve();
+  if (musicBuffer) return Promise.resolve();
+  if (!musicLoadPromise) {
+    const ctx = actx;
+    musicLoadPromise = fetch(MUSIC_SRC)
+      .then((r) => r.arrayBuffer())
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buf) => {
+        musicBuffer = buf;
+      })
+      .catch(() => {
+        // Matches the original's tolerance for audio failures — never
+        // throw into the input/render loop over a missing/undecodable file.
+      });
+  }
+  return musicLoadPromise;
+}
+
+function startMusicPlayback(): void {
+  if (!actx || !musicBuffer || musicSource) return; // not ready, or already playing
+  const source = actx.createBufferSource();
+  source.buffer = musicBuffer;
+  source.loop = true;
+  const gain = actx.createGain();
+  gain.gain.value = muted ? 0 : MUSIC_VOLUME;
+  source.connect(gain).connect(actx.destination);
+  source.start(0);
+  musicSource = source;
+  musicGain = gain;
+}
+
+// Must be called from a user-gesture handler (browsers block AudioContext
+// creation otherwise) — matches the original's ensureAudio() calls
 // sprinkled across keydown/touchstart/mousedown/click (vortex.html:345,
 // 536, 555, 591, 626). Also starts the background music loop, once — it
 // plays continuously and uninterrupted for the rest of the session once
@@ -31,21 +91,16 @@ export function ensureAudio(): void {
       // matches the original's silent try/catch (vortex.html:345)
     }
   }
-  if (!music) {
-    music = new Audio(MUSIC_SRC);
-    music.loop = true;
-    music.volume = MUSIC_VOLUME;
-  }
-  if (music.paused) {
-    void music.play().catch(() => {
-      // Some embedders still block autoplay even after a gesture — fail
-      // silently rather than throwing into the input/render loop.
-    });
+  if (!actx) return;
+  if (!musicBuffer) {
+    void loadMusicBuffer().then(startMusicPlayback);
+  } else if (!musicSource) {
+    startMusicPlayback();
   }
 }
 
 function beep(freq: number, dur: number, type: OscillatorType, gain: number, sweep?: number): void {
-  if (!actx) return;
+  if (!actx || muted) return;
   const t0 = actx.currentTime;
   const osc = actx.createOscillator();
   const g = actx.createGain();
@@ -87,4 +142,12 @@ export function drainEvents(codes: Uint8Array, haptics: PlatformHaptics): void {
     const style = HAPTICS_FOR_EVENT[name];
     if (style) haptics.impact(style);
   }
+}
+
+const HIT_EVENT_CODE = EVENT_NAMES.indexOf('hit');
+
+// Used by GameCanvas.tsx to trigger Phase 5's hit-stop (brief real-time
+// freeze) — kept here so the EngineEvent-code encoding stays in one place.
+export function containsHitEvent(codes: Uint8Array): boolean {
+  return codes.includes(HIT_EVENT_CODE);
 }
