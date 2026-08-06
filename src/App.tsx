@@ -6,6 +6,7 @@ import GameOverOverlay from "./components/GameOverOverlay";
 import TouchControls from "./components/TouchControls";
 import { STATE, type GameStateName } from "./engine/wasm";
 import { InputManager, isTouchDevice } from "./platform/input";
+import { ensureAudio } from "./platform/audio";
 import "./App.css";
 
 function App() {
@@ -16,6 +17,7 @@ function App() {
   const [isTouch] = useState(isTouchDevice);
 
   const handleStart = useCallback(() => {
+    ensureAudio();
     canvasRef.current?.requestStart();
   }, []);
 

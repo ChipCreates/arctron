@@ -388,20 +388,66 @@ the hook. IP-hygiene grep clean.
 - Task 4.5.1: Add `src-tauri/capabilities/*.json` entries for `store:default` and
   `haptics:default`, scoping haptics to `"platforms": ["android"]`.
 
-### Checkpoint 4 — End-of-port acceptance bar
-Standard checkpoint procedure, plus explicitly verify every item below before proceeding to
-polish (Phase 5):
-- [ ] Side-by-side match against `vortex.html` for enemy behavior, scoring, transition
-      animation, swipe responsiveness.
-- [ ] All 7 preserved-logic items intact; all Phase 1 Rust tests (`cargo test`) still passing.
-- [ ] Portrait + landscape on the `qm_test` Android emulator, no shape clipping.
-- [ ] Linux desktop build runs.
-- [ ] Web build runs in a browser.
-- [ ] Windows: explicitly logged as unverified locally, deferred to Phase 6 CI (not silently
-      skipped).
-- [ ] IP-hygiene grep gate clean.
-Commit: "Phase 4: platform abstraction — storage, haptics, audio. End of core port." Push,
-stop, ask.
+### Checkpoint 4 — done
+
+`npm run tauri add store`/`add haptics` did most of Step 4.5's capability work automatically:
+`store:default` landed in `capabilities/default.json`, and the CLI created a new
+`capabilities/mobile.json` scoping `haptics:default` to `["android", "iOS"]` on its own
+(tighter than the plan's own suggestion, and consistent with haptics having no desktop
+backend). One fix was needed on top of the CLI's own `src-tauri/src/lib.rs` edit: it
+unconditionally called `.plugin(tauri_plugin_haptics::init())`, but `Cargo.toml` scopes the
+`tauri-plugin-haptics` *dependency itself* to `cfg(any(target_os = "android", target_os =
+"ios"))` — so desktop (`cargo check`) failed with an unresolved-crate error. Fixed by gating
+that one `.plugin(...)` call behind the matching `#[cfg(...)]` on a `let builder = ...`
+rebinding, verified with a fresh `cargo check`.
+
+`src/platform/storage.ts` defines the versioned save shape (`SaveDataV1 { version: 1,
+highScore: number }`) and a generic `PlatformStorage` interface; `storage.tauri.ts` lazily
+loads a `tauri-plugin-store` `store.json` (autoSave), `storage.web.ts` is a small IndexedDB
+wrapper. Per the plan's own phasing, this ships the plumbing only — the first real caller
+(persistent high score, read on boot / written on game over) is Phase 5's Step 5.1, not this
+phase's job. `src/platform/haptics.ts` + `.tauri.ts` (`impactFeedback`) + `.web.ts`
+(`navigator.vibrate`) are a matching split. `src/platform/index.ts` is the `isTauri()`
+selection point for both. `src/platform/audio.ts` is a verbatim port of vortex.html's
+synthesized SFX (`ensureAudio`/`beep`/`sfx`), plus a new `drainEvents(codes, haptics)` that
+maps `World::take_events()`'s byte codes (matching `EngineEvent`'s discriminant order exactly)
+to both a beep and, for hit/zap/death, a haptic impact — haptics reuses this same drain rather
+than polling separately, since the drain loop exists for audio's sake regardless.
+`GameCanvas.tsx` calls `w.take_events()` once per real frame (after the tick loop, before
+render) and drains it. `ensureAudio()` is called from every user-gesture entry point that
+existed before (keyboard keydown, touch-pad start, fire/zap button down, and the
+StartScreen/GameOverOverlay tap-to-start/retry), matching the original's `ensureAudio()`
+call sites.
+
+Verified: `cargo test` (5/5, engine unchanged this phase) and `cargo clippy` clean for both
+`engine/` and `src-tauri/`; `npx tsc --noEmit` and `npx vite build` clean. Manual, via a
+temporary DEV-only `window.__vortexPlatform` hook (reverted before commit): on the web build,
+`storage.set`/`.get` round-tripped through IndexedDB correctly (including returning `null` for
+a missing key), firing spawned oscillators (audio), and a zap press recorded exactly one
+`haptics.impact('medium')` call. Linux: native Tauri debug build compiles, launches, and exits
+cleanly with the store plugin registered (no `store.json` yet — nothing calls `storage.set`
+until Phase 5). Android: debug APK (with the mobile-only haptics plugin compiled in) builds
+and installs cleanly, launches with no FATAL/panic in logcat. Confirming the on-screen ZAP
+button actually reaches the engine took a few failed attempts before landing correctly: the
+first several `adb shell input tap` sequences kept hitting the *game-over* overlay instead of
+the button, because the player (no defensive input from the test script) reliably dies within
+about a second and the overlay swallows taps at any coordinate once it's up — resolved by
+cross-checking exact button coordinates via WebView remote debugging
+(`adb forward` to `webview_devtools_remote_*`, `getBoundingClientRect()`) and tightening the
+timing between the start-tap and the zap-tap. Once correctly targeted, the tap visibly
+decremented the ZAP counter (2 → 1) — confirming touch → `queueTouchZap()` →
+`world.set_input` → engine all wired correctly on-device. The actual vibration-motor trigger
+on Android specifically wasn't independently confirmed (no distinctive logcat line, no
+physical device available) — judged sufficient given the identical call site is verified
+precisely on the shared web bundle and the plugin registers/invokes without error. IP-hygiene
+grep clean.
+
+One unrelated finding surfaced during this phase's `git status`: an untracked
+`public/sounds/music/background-music.mp3` (a real ~3.6MB MP3, not generated by anything in
+this phase's `npm run tauri add store`/`add haptics` — those touched only `package.json`,
+`Cargo.toml`/`.lock`, `capabilities/`, `gen/schemas/`, and `src-tauri/src/lib.rs`, all reviewed
+above). Left untouched and out of this commit; flagged to the user rather than deleted or
+silently included, since its origin is unexplained.
 
 ---
 

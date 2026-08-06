@@ -3,6 +3,7 @@
 // samples it once per real frame and passes the result into
 // `world.set_input(...)`. The engine (Rust/WASM) never reads input globals
 // itself — see AGENTS.md.
+import { ensureAudio } from './audio';
 
 export interface InputSnapshot {
   dir: -1 | 0 | 1;
@@ -38,6 +39,7 @@ export class InputManager {
   /** Attaches window keyboard listeners; returns a cleanup function. */
   attach(onActivate: () => void): () => void {
     const onKeyDown = (e: KeyboardEvent) => {
+      ensureAudio();
       if (PREVENT_DEFAULT_KEYS.has(e.key)) e.preventDefault();
       this.keys[e.key] = true;
       if (e.key === 'Shift') this.keyZapQueued = true;

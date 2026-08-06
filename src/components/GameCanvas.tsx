@@ -2,6 +2,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { World, STATE, stateName, type GameStateName } from '../engine/wasm';
 import { render } from '../engine/render';
 import { isTouchDevice, type InputManager } from '../platform/input';
+import { drainEvents } from '../platform/audio';
+import { haptics } from '../platform';
 
 export interface GameCanvasHandle {
   requestStart: () => void;
@@ -117,6 +119,12 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
           steps++;
         }
         if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
+
+        // Drained once per real frame (not per tick) — a single frame can
+        // run several fixed ticks, and events from all of them queue up
+        // together in World until this call clears them.
+        const events = w.take_events();
+        if (events.length > 0) drainEvents(events, haptics);
 
         render(w, ctx!, { w: vw, h: vh });
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { InputManager } from '../platform/input';
+import { ensureAudio } from '../platform/audio';
 
 interface TouchControlsProps {
   inputManager: InputManager;
@@ -26,6 +27,7 @@ export default function TouchControls({ inputManager }: TouchControlsProps) {
     let padMouseDown = false;
 
     function padStart(clientX: number) {
+      ensureAudio();
       pad!.classList.add('touched');
       padLastX = clientX;
     }
@@ -83,6 +85,7 @@ export default function TouchControls({ inputManager }: TouchControlsProps) {
     function bindHold(el: HTMLElement, onDown: () => void, onUp: () => void) {
       const down = (e: Event) => {
         e.preventDefault();
+        ensureAudio();
         onDown();
       };
       const up = (e: Event) => {
