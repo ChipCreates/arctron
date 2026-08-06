@@ -107,3 +107,123 @@ canvas {
     opacity: .35;
   }
 }
+
+/* Touch controls — ported verbatim from vortex.html:141-274 */
+#touch {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  display: none;
+}
+
+#touch.active {
+  display: block;
+}
+
+.tbtn {
+  position: absolute;
+  pointer-events: all;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--neon-cyan);
+  color: var(--neon-cyan);
+  border-radius: 50%;
+  background: rgba(0, 20, 25, 0.35);
+  text-shadow: 0 0 6px var(--neon-cyan);
+  box-shadow: 0 0 12px rgba(77, 252, 255, 0.35);
+  font-size: 22px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tbtn:active {
+  background: rgba(77, 252, 255, 0.25);
+}
+
+#swipePad {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: all;
+  -webkit-tap-highlight-color: transparent;
+  background: linear-gradient(90deg, rgba(77, 252, 255, 0.05), rgba(77, 252, 255, 0) 80%);
+  border-right: 1px dashed rgba(77, 252, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#swipePad::after {
+  content: '\21D4';
+  font-size: 34px;
+  color: rgba(77, 252, 255, 0.28);
+  text-shadow: 0 0 8px rgba(77, 252, 255, 0.3);
+}
+
+#swipePad.touched::after {
+  color: rgba(77, 252, 255, 0.6);
+}
+
+#btnFire {
+  width: 84px;
+  height: 84px;
+  border-color: var(--neon-amber);
+  color: var(--neon-amber);
+  text-shadow: 0 0 6px var(--neon-amber);
+  box-shadow: 0 0 14px rgba(255, 176, 32, 0.4);
+}
+
+#btnZap {
+  width: 56px;
+  height: 56px;
+  border-color: var(--neon-mag);
+  color: var(--neon-mag);
+  text-shadow: 0 0 6px var(--neon-mag);
+  box-shadow: 0 0 12px rgba(255, 47, 214, 0.4);
+  font-size: 12px;
+}
+
+/* portrait: swipe pad across the bottom half-width, fire/zap bottom-right */
+@media (orientation:portrait) {
+  #swipePad {
+    width: 52%;
+    top: auto;
+    height: 42%;
+    bottom: 0;
+  }
+
+  #swipePad::after {
+    content: '\2194';
+  }
+
+  #btnZap {
+    right: 20px;
+    bottom: 110px;
+  }
+
+  #btnFire {
+    right: 16px;
+    bottom: 24px;
+  }
+}
+
+/* landscape: swipe pad is the whole left third, fire/zap on the right */
+@media (orientation:landscape) {
+  #swipePad {
+    width: 38%;
+  }
+
+  #btnZap {
+    right: 34px;
+    bottom: calc(50% + 60px);
+    transform: translateY(50%);
+  }
+
+  #btnFire {
+    right: 22px;
+    bottom: calc(50% - 90px);
+    transform: translateY(50%);
+  }
+}

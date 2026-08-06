@@ -137,11 +137,12 @@ impl World {
         );
     }
 
-    pub fn set_input(&mut self, dir: i8, firing: bool, zap_queued: bool) {
+    pub fn set_input(&mut self, dir: i8, f_lane_delta: f32, firing: bool, zap_queued: bool) {
         game::set_input(
             &mut self.state,
             EngineInput {
                 dir,
+                f_lane_delta,
                 firing,
                 zap_queued,
             },

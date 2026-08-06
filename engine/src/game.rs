@@ -173,9 +173,7 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         None => return,
     };
 
-    // input: movement — continuous fLane driven by keyboard here; swipe/
-    // mouse drive the same field directly via rotateByPixels, added in
-    // Phase 3.
+    // input: movement — continuous fLane driven by keyboard here.
     let mv_speed = 9.0; // lanes / sec
     if g.input.dir != 0 && !g.player.dead {
         let n = tube.n as f32;
@@ -183,6 +181,18 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         g.player.f_lane = ((g.player.f_lane % n) + n) % n;
         g.player.lane = tube.wrap(g.player.f_lane.round() as i32);
     }
+    // swipe/mouse drive the same field directly, mirroring the original's
+    // rotateByPixels: applied once per real frame regardless of dt, not
+    // scaled by it, then consumed — a single frame can run several fixed
+    // ticks under the accumulator, and this is an edge-triggered delta
+    // (like zap_queued below), not a held/rate-limited input like dir.
+    if g.input.f_lane_delta != 0.0 && !g.player.dead {
+        let n = tube.n as f32;
+        g.player.f_lane += g.input.f_lane_delta;
+        g.player.f_lane = ((g.player.f_lane % n) + n) % n;
+        g.player.lane = tube.wrap(g.player.f_lane.round() as i32);
+    }
+    g.input.f_lane_delta = 0.0;
     if g.input.firing {
         try_fire_throttled(g, dt);
     }
@@ -544,6 +554,7 @@ mod tests {
             &mut g,
             EngineInput {
                 dir: 1,
+                f_lane_delta: 0.0,
                 firing: false,
                 zap_queued: false,
             },

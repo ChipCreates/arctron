@@ -307,11 +307,49 @@ into `npm run build`/`npm run tauri android build`.
   `world.set_input(...)`, called once per real frame before the fixed-step tick loop (not into
   a TS `update(dt)` — the engine now lives in Rust/WASM per the Phase 1/2 revision above).
 
-### Checkpoint 3
-Standard checkpoint procedure. Manual verification = on Linux, confirm keyboard, mouse-drag,
-and a connected gamepad (if available; note as skipped if no gamepad is present on this
-machine) all move the player token; on the Android emulator, confirm swipe-pad drag does the
-same. Commit: "Phase 3: input layer — keyboard, swipe/mouse, gamepad." Push, stop, ask.
+### Checkpoint 3 — done
+
+Implemented as planned, with one engine-side addition: `EngineInput` gained an `f_lane_delta:
+f32` field (`engine/src/entities.rs`), applied once in `tick()` then cleared — mirroring the
+original's `rotateByPixels`, which moved `fLane` instantly on each touchmove rather than
+scaling by `dt` like keyboard movement. `World::set_input` took the new parameter
+(`dir, f_lane_delta, firing, zap_queued`). `src/platform/input.ts`'s `InputManager` owns
+keyboard listeners (`attach(onActivate)`) and merges keyboard + touch/mouse (fed by
+`TouchControls.tsx` via `addPadDeltaPixels`/`setTouchFiring`/`queueTouchZap`) + gamepad
+(polled once per frame in `sample()`) into one `InputSnapshot`. `GameCanvas.tsx` calls
+`inputManager.sample()` once per real frame and keeps only the "activate on Space/Control/
+Enter" logic locally (it needs `World`/viewport access `InputManager` doesn't have).
+`TouchControls.tsx` is a verbatim port of the swipe pad + fire/zap buttons
+(vortex.html:552–624); its CSS moved into `App.css`. Two deliberate, documented deviations
+from the original, both judgment calls made without re-asking since they fix apparent bugs
+in the spec rather than changing intended behavior: (1) firing is sampled fresh from
+`keys[' '] || keys['Control']` each frame instead of via the original's separate `firePressed`
+latch variable, which avoids a bug where pressing Control and releasing it left `firePressed`
+stuck `true` forever (keyup only cleared it for Space); (2) the swipe pad's own
+state-START/OVER "tap to start" branch (`padStart`'s `handleFireOrStart` call, and
+`btnFire`'s bindHold-triggered one) was not ported, since `#touch` sits at z-index 8 under
+`#overlay`'s z-index 10 in the original CSS — those branches are unreachable there, and our
+React `StartScreen`/`GameOverOverlay` overlays (full-viewport, on top) already cover
+activation via tap/click.
+
+Verified: `cargo test` (5/5) and `cargo clippy` clean; `npx tsc --noEmit` and `npx vite build`
+clean. Manual: headless-Chrome CDP driving of the web build confirmed keyboard-hold,
+mouse-drag-on-pad, and real dispatched touch events on the pad all move the player
+(`player_ax/ay` deltas), the fire button spawns a bullet, the zap button and Shift key both
+consume a zap charge — via a temporary `window.__vortexWorld` DEV-only hook, reverted before
+commit. No physical gamepad was available on this machine, so gamepad input was verified by
+code review only (matches the same `InputSnapshot` shape as keyboard/touch) — noted as
+skipped per the checkpoint's own allowance. Linux: native Tauri debug build compiles and
+launches without crashing. Android: debug APK built, installed, and run on the `qm_test`
+emulator; touch controls render in the correct portrait layout; tap-to-start and a real
+`adb shell input touchscreen swipe` both work end-to-end, confirmed visually (player wedge
+moved from its spawn lane to a different rim position after the swipe). The `__vortexWorld`
+DEV-only hook isn't present in this release-mode Android build, so numeric confirmation on
+Android specifically wasn't available (attempted via WebView remote debugging over
+`adb forward` to the `webview_devtools_remote_*` socket; hook absent as expected) — the
+touch-handling code itself is the identical shared bundle already verified numerically on
+the web build, so this is judged sufficient rather than worth a debug Android build just for
+the hook. IP-hygiene grep clean.
 
 ---
 

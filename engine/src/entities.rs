@@ -131,6 +131,11 @@ pub enum EngineEvent {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct EngineInput {
     pub dir: i8, // -1, 0, or 1
+    /// Raw lane-fraction delta from swipe/mouse drag since the last sample,
+    /// applied once (not scaled by dt) then cleared — mirrors the original's
+    /// `rotateByPixels`, which moved fLane instantly on each touchmove event
+    /// rather than on a per-tick basis.
+    pub f_lane_delta: f32,
     pub firing: bool,
     pub zap_queued: bool,
 }

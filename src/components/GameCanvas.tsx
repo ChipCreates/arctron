@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { World, STATE, stateName, type GameStateName } from '../engine/wasm';
 import { render } from '../engine/render';
+import { isTouchDevice, type InputManager } from '../platform/input';
 
 export interface GameCanvasHandle {
   requestStart: () => void;
@@ -16,10 +17,8 @@ export interface HudSnapshot {
 interface GameCanvasProps {
   onHud: (hud: HudSnapshot) => void;
   onGameState: (state: GameStateName) => void;
+  inputManager: InputManager;
 }
-
-// Keys that both move/act in-game and would otherwise scroll the page.
-const PREVENT_DEFAULT_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ']);
 
 // Baked-in fixed simulation step, mirroring engine/src/game.rs's FIXED_DT.
 const FIXED_DT = 1 / 60;
@@ -34,7 +33,7 @@ interface Viewport {
 }
 
 const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { onHud, onGameState },
+  { onHud, onGameState, inputManager },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -53,7 +52,7 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    const isTouch = isTouchDevice();
 
     // DPR-aware resize, ported from vortex.html's resize().
     function resize() {
@@ -71,31 +70,18 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
     const onOrientationChange = () => setTimeout(resize, 150);
     window.addEventListener('orientationchange', onOrientationChange);
 
-    // Temporary inline keyboard-only input for this phase's render/engine
-    // verification. Phase 3 replaces this with the full input abstraction
-    // (keyboard + swipe + mouse + gamepad feeding one merged per-frame
-    // snapshot) — see PLAN.md.
-    const keys: Record<string, boolean> = {};
-    let zapQueued = false;
-
-    function onKeyDown(e: KeyboardEvent) {
-      if (PREVENT_DEFAULT_KEYS.has(e.key)) e.preventDefault();
-      keys[e.key] = true;
-      if (e.key === 'Shift') zapQueued = true;
-      if (e.key === ' ' || e.key === 'Control' || e.key === 'Enter') {
-        const world = worldRef.current;
-        const s = world ? stateName(world.state()) : null;
-        if (world && (s === STATE.START || s === STATE.OVER)) {
-          const { w, h, isTouch: touch } = viewportRef.current;
-          world.start_game(w, h, touch);
-        }
+    // Activation (fire-or-start on Space/Control/Enter, per vortex.html's
+    // handleFireOrStart) is the one bit of input handling that needs access
+    // to the World/viewport, so it stays here rather than in InputManager.
+    function onActivate() {
+      const world = worldRef.current;
+      const s = world ? stateName(world.state()) : null;
+      if (world && (s === STATE.START || s === STATE.OVER)) {
+        const { w, h, isTouch: touch } = viewportRef.current;
+        world.start_game(w, h, touch);
       }
     }
-    function onKeyUp(e: KeyboardEvent) {
-      keys[e.key] = false;
-    }
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    const detachInput = inputManager.attach(onActivate);
 
     // Boot into the idle start-screen state — a star field with no tube yet,
     // matching the prototype's `game = newGame(); initStars(game);` before
@@ -118,11 +104,8 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       if (w) {
         const { w: vw, h: vh, isTouch: touch } = viewportRef.current;
 
-        const left = keys['ArrowLeft'] || keys['a'] || keys['A'];
-        const right = keys['ArrowRight'] || keys['d'] || keys['D'];
-        const dir = left && right ? 0 : left ? -1 : right ? 1 : 0;
-        w.set_input(dir, !!keys[' '], zapQueued);
-        zapQueued = false; // consumed once per real frame, same as the prototype
+        const { dir, fLaneDelta, firing, zapQueued } = inputManager.sample();
+        w.set_input(dir, fLaneDelta, firing, zapQueued);
 
         // Fixed-timestep accumulator: step the simulation in fixed 1/60s
         // chunks regardless of display refresh rate (AGENTS.md).
@@ -160,12 +143,11 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
       window.removeEventListener('orientationchange', onOrientationChange);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      detachInput();
       worldRef.current?.free();
       worldRef.current = null;
     };
-  }, [onHud, onGameState]);
+  }, [onHud, onGameState, inputManager]);
 
   return <canvas ref={canvasRef} id="c" />;
 });
