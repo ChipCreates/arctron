@@ -1,25 +1,46 @@
-// Tiny synthesized SFX, no assets — verbatim port of vortex.html:344-366.
-// Triggered by draining World's per-tick event queue once per real frame
-// (GameCanvas.tsx), mirroring the old TS engine's `events` array design.
+// Synthesized SFX (verbatim port of vortex.html:344-366) plus a looping
+// background music track (new, not in the original — user-requested).
+// SFX are triggered by draining World's per-tick event queue once per real
+// frame (GameCanvas.tsx), mirroring the old TS engine's `events` array
+// design.
 import type { ImpactStyle, PlatformHaptics } from './haptics';
 
 const EVENT_NAMES = ['fire', 'hit', 'spawn', 'death', 'zap', 'level'] as const;
 type EventName = (typeof EVENT_NAMES)[number];
 
-let actx: AudioContext | null = null;
+const MUSIC_SRC = '/sounds/music/background-music.mp3';
+const MUSIC_VOLUME = 0.35;
 
-// Must be called from a user-gesture handler (browsers block AudioContext
-// creation otherwise) — matches the original's ensureAudio() calls sprinkled
-// across keydown/touchstart/mousedown/click (vortex.html:345, 536, 555, 591, 626).
+let actx: AudioContext | null = null;
+let music: HTMLAudioElement | null = null;
+
+// Must be called from a user-gesture handler (browsers block AudioContext/
+// <audio> autoplay otherwise) — matches the original's ensureAudio() calls
+// sprinkled across keydown/touchstart/mousedown/click (vortex.html:345,
+// 536, 555, 591, 626). Also starts the background music loop, once — it
+// plays continuously and uninterrupted for the rest of the session once
+// started, with no per-game-state pausing.
 export function ensureAudio(): void {
-  if (actx) return;
-  try {
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (Ctor) actx = new Ctor();
-  } catch {
-    // matches the original's silent try/catch (vortex.html:345)
+  if (!actx) {
+    try {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctor) actx = new Ctor();
+    } catch {
+      // matches the original's silent try/catch (vortex.html:345)
+    }
+  }
+  if (!music) {
+    music = new Audio(MUSIC_SRC);
+    music.loop = true;
+    music.volume = MUSIC_VOLUME;
+  }
+  if (music.paused) {
+    void music.play().catch(() => {
+      // Some embedders still block autoplay even after a gesture — fail
+      // silently rather than throwing into the input/render loop.
+    });
   }
 }
 
