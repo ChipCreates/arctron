@@ -22,9 +22,9 @@ export default defineConfig(async () => ({
         globPatterns: ["**/*.{js,css,html,wasm,png,svg,ico}"],
       },
       manifest: {
-        name: "ARCTRON",
-        short_name: "ARCTRON",
-        description: "ARCTRON — an original vector tube shooter",
+        name: "Arctron",
+        short_name: "Arctron",
+        description: "Arctron — an original vector tube shooter",
         // A tube shooter reads better in landscape and benefits from every
         // pixel — no browser chrome, no OS-locked rotation.
         display: "fullscreen",

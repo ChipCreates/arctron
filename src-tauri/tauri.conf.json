@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ARCTRON",
+  "productName": "Arctron",
   "version": "0.1.0",
   "identifier": "com.chipspencercreations.arctron",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "ARCTRON",
+        "title": "Arctron",
         "width": 800,
         "height": 600
       }
