@@ -3,6 +3,12 @@
   --neon-mag: #ff2fd6;
   --neon-amber: #ffb020;
   --bg: #000;
+  /* Reserved height of .chrome-mobile-tabbar (padding + icon + label +
+     gaps, ~58px, plus the device's own gesture-nav inset) — touch
+     controls anchored to the viewport bottom (#touch's jog-wheel/fire/
+     zap, plus PILOT/ZAP panels) must clear this or the tab bar (higher
+     z-index, opaque background) visually and functionally covers them. */
+  --chrome-mobile-tabbar-h: calc(58px + env(safe-area-inset-bottom, 0px));
 }
 
 html,
@@ -305,7 +311,7 @@ canvas {
   top: calc(var(--chrome-header-h, 56px) + 60px);
   left: 8px;
   right: 8px;
-  bottom: 84px;
+  bottom: calc(16px + var(--chrome-mobile-tabbar-h));
 }
 
 .chrome-mission-panel,
@@ -688,7 +694,7 @@ canvas {
 .jog-wheel {
   position: fixed;
   left: 20px;
-  bottom: 28px;
+  bottom: calc(20px + var(--chrome-mobile-tabbar-h));
   width: 130px;
   height: 130px;
   border-radius: 50%;
@@ -736,7 +742,7 @@ canvas {
 
 #btnFire {
   right: 20px;
-  bottom: 28px;
+  bottom: calc(20px + var(--chrome-mobile-tabbar-h));
   width: 84px;
   height: 84px;
   border-color: var(--neon-amber);
@@ -747,7 +753,7 @@ canvas {
 
 #btnZap {
   right: 24px;
-  bottom: 128px;
+  bottom: calc(120px + var(--chrome-mobile-tabbar-h));
   width: 56px;
   height: 56px;
   border-color: var(--neon-mag);
