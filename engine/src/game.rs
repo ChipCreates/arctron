@@ -65,6 +65,11 @@ const ENERGY_PER_KILL: f32 = 1.0 / 8.0;
 /// player in the same tick would kill through the shield instantly.
 const SHIELD_SAVE_INVULN: f32 = 1.6;
 
+/// How long the on-player pickup flourish (render.ts's drawPowerUpFlash)
+/// stays visible — must match the JS-side POWER_UP_FLASH_DUR constant, same
+/// convention as HIT_FLASH_DUR above.
+const POWER_UP_FLASH_DUR: f32 = 0.5;
+
 pub fn start_game(seed: u64, viewport: Viewport, difficulty: Difficulty) -> GameState {
     let mut g = crate::entities::new_game(seed, difficulty);
     crate::entities::init_stars(&mut g, viewport);
@@ -210,6 +215,9 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
     }
     if g.zap_flash_t > 0.0 {
         g.zap_flash_t = (g.zap_flash_t - dt).max(0.0);
+    }
+    if g.power_up_flash_t > 0.0 {
+        g.power_up_flash_t = (g.power_up_flash_t - dt).max(0.0);
     }
     if g.player.invuln > 0.0 {
         g.player.invuln = (g.player.invuln - dt).max(0.0);
@@ -606,10 +614,21 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         pu.z -= pu.speed * dt;
         if pu.z <= 0.0 {
             if pu.lane == g.player.lane && !g.player.dead {
+                // power_up_flash_kind: 0 = DoubleFire, 1 = BonusZap — matches
+                // lib.rs's power_up_type_code() mapping (kept independent
+                // here since this is a transient render hint, not the same
+                // concept as that getter's power-up-in-flight list).
                 match pu.kind {
-                    PowerUpKind::DoubleFire => g.double_fire_t = DOUBLE_FIRE_DUR,
-                    PowerUpKind::BonusZap => g.zaps += 1,
+                    PowerUpKind::DoubleFire => {
+                        g.double_fire_t = DOUBLE_FIRE_DUR;
+                        g.power_up_flash_kind = 0;
+                    }
+                    PowerUpKind::BonusZap => {
+                        g.zaps += 1;
+                        g.power_up_flash_kind = 1;
+                    }
                 }
+                g.power_up_flash_t = POWER_UP_FLASH_DUR;
                 g.power_ups_collected_this_run += 1;
                 g.events.push(EngineEvent::PowerUp);
             }
@@ -1274,6 +1293,8 @@ mod tests {
         assert!(g.power_ups.is_empty());
         assert!(g.double_fire_t > 0.0);
         assert_eq!(g.power_ups_collected_this_run, 1);
+        assert!(g.power_up_flash_t > 0.0, "collecting a power-up should trigger the on-player flourish");
+        assert_eq!(g.power_up_flash_kind, 0, "0 = DoubleFire");
     }
 
     #[test]
@@ -1291,6 +1312,30 @@ mod tests {
         tick(&mut g, VIEWPORT);
         assert_eq!(g.zaps, 2);
         assert_eq!(g.power_ups_collected_this_run, 1);
+        assert!(g.power_up_flash_t > 0.0);
+        assert_eq!(g.power_up_flash_kind, 1, "1 = BonusZap");
+    }
+
+    #[test]
+    fn powerup_flash_decays_and_expires_after_its_duration() {
+        let mut g = make_state();
+        g.player.lane = 0;
+        g.power_ups.push(PowerUp {
+            kind: PowerUpKind::BonusZap,
+            lane: 0,
+            z: 0.005,
+            speed: 1.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+        let flash_after_pickup = g.power_up_flash_t;
+        assert!(flash_after_pickup > 0.0);
+
+        let steps = (POWER_UP_FLASH_DUR / FIXED_DT).ceil() as u32 + 2;
+        for _ in 0..steps {
+            tick(&mut g, VIEWPORT);
+        }
+        assert_eq!(g.power_up_flash_t, 0.0);
     }
 
     #[test]
@@ -1309,6 +1354,7 @@ mod tests {
         assert!(g.power_ups.is_empty());
         assert_eq!(g.zaps, zaps_before);
         assert_eq!(g.power_ups_collected_this_run, 0);
+        assert_eq!(g.power_up_flash_t, 0.0, "a missed power-up shouldn't trigger the pickup flourish");
     }
 
     #[test]

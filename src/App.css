@@ -425,6 +425,14 @@ canvas {
   box-sizing: border-box;
 }
 
+/* Help is long-form reference content (enemy/power-up tables, license text)
+   read over a live, still-rendering game board behind it — unlike the other
+   #overlay uses (pause, settings, ...), a translucent backdrop makes it hard
+   to read, so it gets a solid one instead of #overlay's shared rgba. */
+.help-overlay {
+  background: rgba(0, 8, 10, 0.98);
+}
+
 .start-logo {
   /* Splash artwork, not a small icon badge — sized to be the dominant
      visual on the screen, not a mark next to the title. Same formula on
@@ -656,6 +664,84 @@ canvas {
   text-shadow: none;
   font-family: inherit;
   margin: 4px 0 0;
+}
+
+.help-kbd-table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.help-kbd-table caption {
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 1px;
+  opacity: 0.6;
+  margin-bottom: 2px;
+}
+
+.help-kbd-table th {
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 1px;
+  opacity: 0.6;
+  padding: 3px 8px 3px 0;
+}
+
+.help-kbd-table td {
+  padding: 3px 8px 3px 0;
+  border-top: 1px solid rgba(77, 252, 255, 0.12);
+}
+
+.help-kbd-key {
+  color: var(--neon-mag);
+  text-shadow: 0 0 6px var(--neon-mag);
+  white-space: nowrap;
+  font-weight: bold;
+}
+
+.help-icon-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 6px 0;
+}
+
+.help-icon-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.help-icon-img {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border: 1px solid rgba(77, 252, 255, 0.35);
+  border-radius: 6px;
+  background: rgba(0, 12, 16, 0.5);
+  box-shadow: 0 0 8px rgba(77, 252, 255, 0.2);
+}
+
+.help-icon-name {
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.help-icon-points {
+  font-size: 10px;
+  font-weight: normal;
+  color: var(--neon-amber);
+  opacity: 0.85;
+}
+
+.help-icon-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0.85;
+  margin-top: 2px;
 }
 
 /* Touch controls — ported verbatim from vortex.html:141-274 */

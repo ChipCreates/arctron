@@ -253,6 +253,12 @@ impl World {
     pub fn zap_flash_t(&self) -> f32 {
         self.state.zap_flash_t
     }
+    pub fn power_up_flash_t(&self) -> f32 {
+        self.state.power_up_flash_t
+    }
+    pub fn power_up_flash_kind(&self) -> u8 {
+        self.state.power_up_flash_kind
+    }
     pub fn shake_t(&self) -> f32 {
         self.state.shake_t
     }

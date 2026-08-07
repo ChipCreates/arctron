@@ -224,6 +224,51 @@ function drawPowerUp(
   ctx.restore();
 }
 
+// Must match engine/src/game.rs's POWER_UP_FLASH_DUR, same convention as
+// HIT_FLASH_DUR below.
+const POWER_UP_FLASH_DUR = 0.5;
+
+// On-player pickup flourish, distinct per power-up kind (matches lib.rs's
+// power_up_type_code() mapping: 0 = DoubleFire, 1 = BonusZap). `progress`
+// runs 1 -> 0 as the effect fades (power_up_flash_t / POWER_UP_FLASH_DUR).
+function drawPowerUpFlash(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  kind: number,
+  progress: number,
+): void {
+  const age = 1 - progress; // 0 (just collected) -> 1 (fully faded)
+  ctx.save();
+  if (kind === 0) {
+    // Double Fire: two expanding cyan rings, offset in age, echoing "double".
+    ctx.strokeStyle = '#4dfcff';
+    ctx.shadowColor = '#4dfcff';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 2; i++) {
+      const ringAge = Math.min(1, age + i * 0.25);
+      const radius = 8 + ringAge * 26;
+      ctx.globalAlpha = progress * (1 - ringAge) * 0.9;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else {
+    // Bonus Zap: a single magenta burst ring, matching the zap flash color.
+    ctx.strokeStyle = '#ff2fd6';
+    ctx.shadowColor = '#ff2fd6';
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 2.5;
+    const radius = 6 + age * 30;
+    ctx.globalAlpha = progress * (1 - age);
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawPlayer(
   ctx: CanvasRenderingContext2D,
   ax: number,
@@ -429,6 +474,13 @@ export function render(world: World, ctx: CanvasRenderingContext2D, viewport: Re
       world.player_out_x(),
       world.player_out_y(),
     );
+
+    const powerUpFlashT = world.power_up_flash_t();
+    if (powerUpFlashT > 0) {
+      const mx = (world.player_ax() + world.player_bx()) / 2;
+      const my = (world.player_ay() + world.player_by()) / 2;
+      drawPowerUpFlash(ctx, mx, my, world.power_up_flash_kind(), powerUpFlashT / POWER_UP_FLASH_DUR);
+    }
   }
 
   // zap flash

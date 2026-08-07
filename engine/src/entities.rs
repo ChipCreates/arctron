@@ -261,6 +261,11 @@ pub struct GameState {
     // drive Phase 5's hit-stop flash.
     pub flash_t: f32,
     pub zap_flash_t: f32,
+    // On-player pickup flourish (render.ts's drawPowerUpFlash) — kind is
+    // meaningless while power_up_flash_t <= 0.0. 0 = DoubleFire, 1 =
+    // BonusZap, matching lib.rs's power_up_type_code() mapping.
+    pub power_up_flash_t: f32,
+    pub power_up_flash_kind: u8,
     pub time: f32,
     // Not present as GameState fields in the prototype — there they were a
     // setTimeout closure (respawn) and a module-level closure variable
@@ -334,6 +339,8 @@ pub fn new_game(seed: u64, difficulty: Difficulty) -> GameState {
         shake_t: 0.0,
         flash_t: 0.0,
         zap_flash_t: 0.0,
+        power_up_flash_t: 0.0,
+        power_up_flash_kind: 0,
         time: 0.0,
         respawn_timer: 0.0,
         fire_accum: 0.0,
