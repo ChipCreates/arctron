@@ -12,6 +12,8 @@ tube, blast enemies climbing out of its center, and clear each wave before they 
   Targets Android, Linux, Windows, and the Web.
 </p>
 
+<p align="center"><a href="https://chipcreates.github.io/arctron/"><strong>▶ Play now in your browser</strong></a></p>
+
 <p align="center">
   <img src="docs/images/gameplay-desktop.png" alt="Desktop gameplay" width="70%" />
 </p>
@@ -192,8 +194,13 @@ npm run preview     # serve the production build locally
 
 ## Downloads
 
-No tagged releases have been published yet. CI currently builds a Windows bundle on every push
-to `main` as a **workflow artifact** (not a public Release) — see the
+**Web (PWA)**: **[chipcreates.github.io/arctron](https://chipcreates.github.io/arctron/)** — no
+install required, playable directly, and installable as a PWA from the browser's own install
+prompt. Auto-deployed from `main` via
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+
+No tagged native-platform releases have been published yet. CI currently builds a Windows bundle
+on every push to `main` as a **workflow artifact** (not a public Release) — see the
 [Actions tab](https://github.com/ChipCreates/arctron/actions/workflows/windows-build.yml) for
 the latest run and its downloadable artifact. Once a tagged release workflow publishes signed
 build outputs, per-platform download links will be added here.
