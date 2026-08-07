@@ -11,7 +11,11 @@ import type { ImpactStyle, PlatformHaptics } from './haptics';
 const EVENT_NAMES = ['fire', 'hit', 'spawn', 'death', 'zap', 'level', 'powerup', 'shieldsave'] as const;
 type EventName = (typeof EVENT_NAMES)[number];
 
-const MUSIC_SRC = '/sounds/music/background-music.mp3';
+// import.meta.env.BASE_URL (not a hardcoded leading slash) so this resolves
+// correctly under GitHub Pages' /arctron/ subpath build, not just root-served
+// builds (Tauri/local dev) — Vite only base-rewrites asset references it
+// processes at build time (imports, HTML), not a runtime fetch() URL string.
+const MUSIC_SRC = `${import.meta.env.BASE_URL}sounds/music/background-music.mp3`;
 const MUSIC_VOLUME = 0.35;
 
 let actx: AudioContext | null = null;
