@@ -1,0 +1,76 @@
+name: Linux Build
+
+# Linux is the primary dev machine and is built/run locally on every change,
+# so unlike Windows this workflow isn't the only way to verify a Linux build
+# — it exists so a downloadable Linux bundle is reachable from CI too,
+# mirroring windows-build.yml's build-only, unsigned, workflow-artifact
+# pattern (no tagName passed to tauri-action, so no GitHub Release is
+# created/attached to).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            engine -> target
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Tauri app (deb + rpm + AppImage bundles)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --bundles deb,rpm,appimage
+
+      - name: Upload Linux bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-bundles
+          # Workspace-root target/, not src-tauri/target/ — src-tauri and
+          # engine share one target/ dir at the workspace root (see
+          # windows-build.yml, which hit and fixed this same path issue).
+          path: target/release/bundle/**
+          if-no-files-found: error

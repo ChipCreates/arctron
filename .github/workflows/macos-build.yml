@@ -1,0 +1,65 @@
+name: macOS Build
+
+# Same build-only, unsigned, workflow-artifact pattern as windows-build.yml —
+# this dev machine can't produce or run macOS binaries locally, so this
+# workflow is macOS's actual verification step. No tagName is passed to
+# tauri-action, so no GitHub Release is created/attached to; the .app/.dmg
+# come out unsigned/un-notarized (no Apple Developer ID configured), which
+# is fine for a build-verification artifact but will show a Gatekeeper
+# warning on launch until signing is set up.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            engine -> target
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Tauri app (universal .app + .dmg)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --target universal-apple-darwin
+
+      - name: Upload macOS bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-bundles
+          # Workspace-root target/, not src-tauri/target/ — src-tauri and
+          # engine share one target/ dir at the workspace root (see
+          # windows-build.yml, which hit and fixed this same path issue).
+          # universal-apple-darwin bundles land under
+          # target/universal-apple-darwin/release/bundle/, not target/release/bundle/.
+          path: target/universal-apple-darwin/release/bundle/**
+          if-no-files-found: error

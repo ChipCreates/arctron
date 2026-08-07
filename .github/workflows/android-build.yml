@@ -1,0 +1,80 @@
+name: Android Build
+
+# Not yet covered by CI (documents/50-59 Platforms & Deployment/51 Android/
+# 51.01) despite Android being the priority platform — this closes that gap.
+# Same build-only, workflow-artifact pattern as the other platform
+# workflows: no release keystore secret is configured here, so this
+# produces an UNSIGNED release APK/AAB (app-universal-release-unsigned.apk)
+# — src-tauri/gen/android/app/build.gradle.kts already falls back to
+# unsigned when keystore.properties is absent, by design, so this doesn't
+# need any Android-specific CI wiring to stay green. Good enough to verify
+# the build itself; not installable as a Play Store update (that still
+# requires the maintainer's local keystore, kept out of the repo/CI
+# entirely — see 51.01's "Release signing" section).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platform, build-tools, and NDK
+        # compileSdk/targetSdk 36 (src-tauri/gen/android/app/build.gradle.kts)
+        # and the NDK version matching the maintainer's local install
+        # (~/Android/Sdk/ndk/27.0.12077973), so CI mirrors what's actually
+        # verified to work rather than whatever "latest" resolves to.
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,aarch64-linux-android
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            engine -> target
+            src-tauri/gen/android -> target
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Android app (release APK + AAB, unsigned)
+        run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
+          export ANDROID_NDK_HOME="$NDK_HOME"
+          npx tauri android build --target aarch64
+
+      - name: Upload Android bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-bundles
+          path: src-tauri/gen/android/app/build/outputs/**
+          if-no-files-found: error
