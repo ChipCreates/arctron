@@ -5,6 +5,7 @@ import type { InputManager } from '../platform/input';
 import { drainEvents, containsHitEvent } from '../platform/audio';
 import { haptics } from '../platform';
 import { recordEvents, recordTick, resetLevelTrackers, type AchievementId } from '../platform/achievements';
+import { jogWheelDebug } from './chrome/jogWheelDebug'; // TEMPORARY, see that file
 
 // difficulty matches Rust's difficulty_from_code (0=Casual, 1=Classic, 2=Insane).
 // seed: 0 = "no override" (reseed live from the running rng, the original
@@ -69,6 +70,7 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
 ) {
   const boardRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const debugRef = useRef<HTMLPreElement | null>(null); // TEMPORARY, see loop()
   const worldRef = useRef<World | null>(null);
   const viewportRef = useRef<Viewport>({ w: 0, h: 0, isTouch: false });
   // Owned by the effect below (it needs to reset the accumulator/last-frame
@@ -222,6 +224,19 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
 
         render(w, ctx!, { w: vw, h: vh });
 
+        // TEMPORARY diagnostic overlay for the jog-wheel responsiveness
+        // investigation — remove once resolved. Written imperatively
+        // (never useState) since it updates every real frame.
+        if (debugRef.current) {
+          debugRef.current.textContent =
+            `dir:${dir} padActive:${padActive}\n` +
+            `fLaneDelta:${fLaneDelta.toFixed(3)}\n` +
+            `f_lane:${w.player_f_lane().toFixed(3)} lane:${w.player_lane()}\n` +
+            `grace:${w.input_grace().toFixed(3)}\n` +
+            `wheel active:${jogWheelDebug.active} touchEv:${jogWheelDebug.touchEvents} mouseEv:${jogWheelDebug.mouseEvents}\n` +
+            `wheel lastDx:${jogWheelDebug.lastDx.toFixed(1)} totalDx:${jogWheelDebug.totalDx.toFixed(1)}`;
+        }
+
         const currentState = stateName(w.state());
         const stateChanged = currentState !== lastState;
         if (stateChanged) {
@@ -276,6 +291,24 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
   return (
     <div id="board" ref={boardRef}>
       <canvas ref={canvasRef} id="c" />
+      {/* TEMPORARY diagnostic overlay, see loop() above — remove together. */}
+      <pre
+        ref={debugRef}
+        style={{
+          position: 'fixed',
+          top: 4,
+          left: 4,
+          zIndex: 999,
+          margin: 0,
+          padding: '4px 6px',
+          background: 'rgba(0,0,0,0.75)',
+          color: '#0f0',
+          fontSize: 10,
+          lineHeight: 1.3,
+          pointerEvents: 'none',
+          whiteSpace: 'pre',
+        }}
+      />
     </div>
   );
 });

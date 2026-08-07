@@ -381,6 +381,17 @@ impl World {
             .map(|t| player_geometry(&t, &self.state.player).visible)
             .unwrap_or(false)
     }
+    // Temporary diagnostics for the jog-wheel responsiveness investigation
+    // — not used by render.ts, only by GameCanvas.tsx's debug overlay.
+    pub fn player_f_lane(&self) -> f32 {
+        self.state.player.f_lane
+    }
+    pub fn player_lane(&self) -> u32 {
+        self.state.player.lane
+    }
+    pub fn input_grace(&self) -> f32 {
+        self.state.input_grace
+    }
 
     // Player geometry projected against `next_tube` specifically, for the
     // transition's shrink-in phase — see the comment above `player_ax()`.

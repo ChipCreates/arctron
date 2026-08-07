@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { InputManager } from "../../platform/input";
 import { haptics } from "../../platform";
 import { ensureAudio } from "../../platform/audio";
+import { jogWheelDebug } from "./jogWheelDebug"; // TEMPORARY, see that file
 
 interface JogWheelProps {
   inputManager: InputManager;
@@ -69,6 +70,9 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       lastX = clientX;
       lastMoveTime = performance.now();
       recentVelocity = 0;
+      // TEMPORARY, see jogWheelDebug.ts
+      jogWheelDebug.active = true;
+      jogWheelDebug.totalDx = 0;
     }
 
     function dragMove(clientX: number) {
@@ -80,6 +84,9 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       // Smoothed so a single jittery sample right before release doesn't
       // dominate the inertia estimate.
       recentVelocity = recentVelocity * 0.7 + (dx / dt) * 0.3;
+      // TEMPORARY, see jogWheelDebug.ts
+      jogWheelDebug.lastDx = dx;
+      jogWheelDebug.totalDx += dx;
       feedDelta(dx);
     }
 
@@ -89,6 +96,7 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       // window (moving_by_pad) on their own, so it's correct to drop the
       // held flag right away rather than waiting for inertia to finish.
       inputManager.setPadHeld(false);
+      jogWheelDebug.active = false; // TEMPORARY, see jogWheelDebug.ts
       let velocity = recentVelocity;
       if (Math.abs(velocity) < INERTIA_MIN_VELOCITY) return;
       const inertiaStart = performance.now();
@@ -108,12 +116,16 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       e.preventDefault();
       const t = e.changedTouches[0];
       touchId = t.identifier;
+      jogWheelDebug.touchEvents = 0; // TEMPORARY, see jogWheelDebug.ts
       dragStart(t.clientX);
     }
     function onTouchMove(e: TouchEvent) {
       e.preventDefault();
       for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === touchId) dragMove(t.clientX);
+        if (t.identifier === touchId) {
+          jogWheelDebug.touchEvents++; // TEMPORARY, see jogWheelDebug.ts
+          dragMove(t.clientX);
+        }
       }
     }
     function onTouchEnd(e: TouchEvent) {
@@ -126,10 +138,14 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
     }
     function onMouseDown(e: MouseEvent) {
       mouseDown = true;
+      jogWheelDebug.mouseEvents = 0; // TEMPORARY, see jogWheelDebug.ts
       dragStart(e.clientX);
     }
     function onWindowMouseMove(e: MouseEvent) {
-      if (mouseDown) dragMove(e.clientX);
+      if (mouseDown) {
+        jogWheelDebug.mouseEvents++; // TEMPORARY, see jogWheelDebug.ts
+        dragMove(e.clientX);
+      }
     }
     function onWindowMouseUp() {
       if (mouseDown) {
