@@ -220,6 +220,12 @@ canvas {
   text-shadow: 0 0 6px var(--neon-amber);
 }
 
+.stat-card-note {
+  font-size: 10px;
+  font-weight: normal;
+  opacity: 0.75;
+}
+
 .status-dot {
   width: 7px;
   height: 7px;

@@ -3,9 +3,16 @@ import StatCard from "./StatCard";
 interface DesktopLeftPanelProps {
   score: number;
   comboMultiplier: number;
+  // Desktop has no on-screen Fire/Zap buttons (that's the touch-only
+  // TouchControls) — zap fires on SHIFT, per InputManager/HelpOverlay. This
+  // card is what previously showed as the always-on "ZAP n" HUD text
+  // before the chrome redesign, so desktop keyboard players still have a
+  // visible zap count instead of relying on the mobile-only ZapPanel tab.
+  zaps: number;
+  doubleFireT: number;
 }
 
-export function DesktopLeftPanel({ score, comboMultiplier }: DesktopLeftPanelProps) {
+export function DesktopLeftPanel({ score, comboMultiplier, zaps, doubleFireT }: DesktopLeftPanelProps) {
   return (
     <div className="chrome-side-panel">
       <StatCard label="SYSTEM_SCORE" tone="cyan">
@@ -13,6 +20,10 @@ export function DesktopLeftPanel({ score, comboMultiplier }: DesktopLeftPanelPro
       </StatCard>
       <StatCard label="MULTIPLIER_RATE" tone="mag">
         x{comboMultiplier.toFixed(1)}
+      </StatCard>
+      <StatCard label="ZAP (SHIFT)" tone="mag">
+        {zaps}
+        {doubleFireT > 0 && <span className="stat-card-note">2X {Math.ceil(doubleFireT)}s</span>}
       </StatCard>
     </div>
   );

@@ -81,7 +81,12 @@ export default function GameChrome({
       ) : (
         <>
           <aside id="chrome-left">
-            <DesktopLeftPanel score={hud.score} comboMultiplier={hud.comboMultiplier} />
+            <DesktopLeftPanel
+              score={hud.score}
+              comboMultiplier={hud.comboMultiplier}
+              zaps={hud.zaps}
+              doubleFireT={hud.doubleFireT}
+            />
           </aside>
           <aside id="chrome-right">
             <DesktopRightPanel lives={hud.lives} energy={hud.energy} shieldReady={hud.shieldCharges > 0} />
