@@ -652,7 +652,7 @@ extensions).
 ### Step 7.1 — Procedural music bed
 ### Step 7.2 — Difficulty/content curve pass
 ### Step 7.3 — Privacy-respecting session analytics
-### Step 7.4 — Full CI build matrix (extend the Phase 6 Windows job to Linux/Android/Web)
+### Step 7.4 — Full CI build matrix (extend the Phase 6 Windows job to Linux/Android/Web) — ✅ DONE (`facddbb`, `c0dac53`)
 
 ### Checkpoint 7
 Standard checkpoint procedure, scoped to whichever stretch items were actually done in this
