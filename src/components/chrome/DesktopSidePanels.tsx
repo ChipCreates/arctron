@@ -32,7 +32,9 @@ export function DesktopRightPanel({ lives, energy = 0, shieldReady = false }: De
     <div className="chrome-side-panel">
       <StatCard label="CORE_INTEGRITY" tone="amber">
         <div className="shield-row">
-          {Array.from({ length: lives }, (_, i) => (
+          {/* lives is i32 in Rust and can go transiently negative for one
+              tick right before the engine flips to game-over (game.rs). */}
+          {Array.from({ length: Math.max(0, lives) }, (_, i) => (
             <span key={i} className="shield-icon" aria-hidden="true">
               &#9974;
             </span>

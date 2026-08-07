@@ -44,6 +44,15 @@ const POWERUP_DROP_CHANCE: f32 = 0.04;
 const POWERUP_SPEED: f32 = 0.12;
 const DOUBLE_FIRE_DUR: f32 = 6.0;
 
+/// Energy gained per direct-bullet kill (8 kills to fill), while no shield
+/// charge is already banked. Zap kills don't contribute — same "not a skill
+/// expression" reasoning as POWERUP_DROP_CHANCE/combo exclusion above.
+const ENERGY_PER_KILL: f32 = 1.0 / 8.0;
+/// Shield-save grace period, matching the post-respawn invulnerability
+/// (game.rs's respawn_timer branch) — without it, two enemies reaching the
+/// player in the same tick would kill through the shield instantly.
+const SHIELD_SAVE_INVULN: f32 = 1.6;
+
 pub fn start_game(seed: u64, viewport: Viewport, difficulty: Difficulty) -> GameState {
     let mut g = crate::entities::new_game(seed, difficulty);
     crate::entities::init_stars(&mut g, viewport);
@@ -133,11 +142,21 @@ fn kill_player(g: &mut GameState, tube: Tube) {
     if g.player.invuln > 0.0 || g.player.dead {
         return;
     }
+    if g.shield_charges > 0 {
+        g.shield_charges -= 1;
+        g.energy = 0.0;
+        g.player.invuln = SHIELD_SAVE_INVULN;
+        g.events.push(EngineEvent::ShieldSave);
+        return; // hit fully absorbed — lives/dead/combo/shake_t/respawn untouched
+    }
     g.player.dead = true;
     g.lives -= 1;
     g.shake_t = 0.4;
     g.combo_kills = 0;
     g.combo_timer = 0.0;
+    // Energy persists through a combo-timeout (idling doesn't drain it) —
+    // only an actual unabsorbed hit resets it, same trigger as combo above.
+    g.energy = 0.0;
     g.events.push(EngineEvent::Death);
     let pos = tube.lane_mid(g.player.lane as f32, 0.0);
     spawn_burst(g, pos, ColorKind::Cyan, 22);
@@ -483,6 +502,14 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         g.kills_this_level += 1;
         if kind == EnemyType::Warden {
             g.wardens_killed_this_run += 1;
+        }
+        // Combo-fed shield charge — capped at 1 banked charge for now, so
+        // kills beyond a full bar simply don't add further energy.
+        if g.shield_charges == 0 {
+            g.energy = (g.energy + ENERGY_PER_KILL).min(1.0);
+            if g.energy >= 1.0 {
+                g.shield_charges = 1;
+            }
         }
         spawn_burst(g, pos, color, 10);
         g.events.push(EngineEvent::Hit);
@@ -968,6 +995,129 @@ mod tests {
         do_zap(&mut g, tube);
         assert_eq!(g.combo_kills, 2, "zap kills must not build or reset the combo");
         assert_eq!(g.enemies.len(), 0, "zap should have cleared enemies");
+    }
+
+    fn push_lane0_talon(g: &mut GameState) {
+        g.enemies.push(Enemy {
+            kind: EnemyType::Talon,
+            lane: 0,
+            z: 0.5,
+            speed: 0.0,
+            state: EnemyState::Climb,
+            flip_timer: 999.0,
+            color: ColorKind::Magenta,
+            dead: false,
+            hp: 1,
+        });
+        g.bullets.push(Bullet {
+            lane: 0,
+            z: 0.47,
+            speed: 0.0,
+            dead: false,
+        });
+    }
+
+    #[test]
+    fn energy_accumulates_with_direct_bullet_kills() {
+        let mut g = make_state();
+        let mut prev = 0.0;
+        for _ in 0..4u32 {
+            push_lane0_talon(&mut g);
+            tick(&mut g, VIEWPORT);
+            assert!(g.energy > prev, "energy should increase on each direct-bullet kill");
+            prev = g.energy;
+        }
+        assert!((prev - 4.0 * ENERGY_PER_KILL).abs() < 1e-4);
+    }
+
+    #[test]
+    fn zap_kills_do_not_build_energy() {
+        let mut g = make_state();
+        g.zaps = 1;
+        g.enemies.push(Enemy {
+            kind: EnemyType::Talon,
+            lane: 0,
+            z: 0.5,
+            speed: 0.0,
+            state: EnemyState::Climb,
+            flip_timer: 999.0,
+            color: ColorKind::Magenta,
+            dead: false,
+            hp: 1,
+        });
+        let tube = g.tube.unwrap();
+        do_zap(&mut g, tube);
+        assert_eq!(g.energy, 0.0, "zap kills must not build energy");
+        assert_eq!(g.shield_charges, 0);
+    }
+
+    #[test]
+    fn full_energy_grants_one_shield_charge_and_stops_accruing() {
+        let mut g = make_state();
+        for _ in 0..8u32 {
+            push_lane0_talon(&mut g);
+            tick(&mut g, VIEWPORT);
+        }
+        assert_eq!(g.shield_charges, 1);
+        assert!((g.energy - 1.0).abs() < 1e-4);
+
+        // A kill beyond the cap shouldn't add further energy/charges while
+        // one is already banked.
+        push_lane0_talon(&mut g);
+        tick(&mut g, VIEWPORT);
+        assert_eq!(g.shield_charges, 1);
+        assert!((g.energy - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn banked_shield_absorbs_next_hit_instead_of_losing_a_life() {
+        let mut g = make_state();
+        g.shield_charges = 1;
+        g.energy = 1.0;
+        let lives_before = g.lives;
+        let tube = g.tube.unwrap();
+        kill_player(&mut g, tube);
+        assert_eq!(g.lives, lives_before, "a banked shield must absorb the hit, not cost a life");
+        assert!(!g.player.dead);
+        assert_eq!(g.shield_charges, 0);
+        assert_eq!(g.energy, 0.0);
+        assert!(
+            g.events.iter().any(|e| *e == EngineEvent::ShieldSave),
+            "expected a ShieldSave event"
+        );
+        assert!(!g.events.iter().any(|e| *e == EngineEvent::Death));
+    }
+
+    #[test]
+    fn shield_save_grants_brief_invulnerability() {
+        let mut g = make_state();
+        g.shield_charges = 1;
+        let tube = g.tube.unwrap();
+        kill_player(&mut g, tube);
+        assert!(
+            g.player.invuln > 0.0,
+            "shield-save must grant a grace period, or a second hit in the same tick kills through it"
+        );
+    }
+
+    #[test]
+    fn energy_persists_through_combo_timeout_but_resets_only_on_unabsorbed_hit() {
+        let mut g = make_state();
+        push_lane0_talon(&mut g);
+        tick(&mut g, VIEWPORT);
+        let energy_after_kill = g.energy;
+        assert!(energy_after_kill > 0.0);
+
+        let steps = (COMBO_WINDOW / FIXED_DT).ceil() as u32 + 2;
+        for _ in 0..steps {
+            tick(&mut g, VIEWPORT);
+        }
+        assert_eq!(g.combo_kills, 0, "combo should have timed out");
+        assert_eq!(g.energy, energy_after_kill, "energy must survive a combo timeout");
+
+        let tube = g.tube.unwrap();
+        kill_player(&mut g, tube);
+        assert_eq!(g.energy, 0.0, "an unabsorbed hit must reset energy");
     }
 
     #[test]

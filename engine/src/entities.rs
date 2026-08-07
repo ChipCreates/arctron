@@ -206,6 +206,10 @@ pub enum EngineEvent {
     Zap,
     Level,
     PowerUp,
+    // Appended after PowerUp, not inserted earlier — audio.ts's EVENT_NAMES
+    // array is order-coupled to this enum via World::take_events()'s `as u8`
+    // cast, so new variants must always go last.
+    ShieldSave,
 }
 
 /// Sampled once per real frame by the caller (`World::set_input`) from
@@ -267,6 +271,14 @@ pub struct GameState {
     // takes real damage; see game.rs.
     pub combo_kills: u32,
     pub combo_timer: f32,
+    // Combo-fed shield charge: energy (0.0..=1.0) builds from direct-bullet
+    // kills while no charge is banked; at 1.0 it grants shield_charges = 1.
+    // A banked charge absorbs the next hit instead of costing a life. Unlike
+    // combo_kills, energy is NOT reset by combo_timer expiry — only by an
+    // actual unabsorbed hit — since it's a defensive resource, not an
+    // offensive streak; see game.rs's kill_player.
+    pub energy: f32,
+    pub shield_charges: u32,
     pub power_ups: Vec<PowerUp>,
     pub double_fire_t: f32,
     // Per-run counters read by the achievement tracker (src/platform/
@@ -316,6 +328,8 @@ pub fn new_game(seed: u64, difficulty: Difficulty) -> GameState {
         input: EngineInput::default(),
         combo_kills: 0,
         combo_timer: 0.0,
+        energy: 0.0,
+        shield_charges: 0,
         power_ups: Vec::new(),
         double_fire_t: 0.0,
         wardens_killed_this_run: 0,

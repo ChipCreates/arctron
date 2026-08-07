@@ -507,6 +507,15 @@ impl World {
         }
     }
 
+    // ---- combo-fed shield charge ----
+
+    pub fn energy(&self) -> f32 {
+        self.state.energy
+    }
+    pub fn shield_charges(&self) -> u32 {
+        self.state.shield_charges
+    }
+
     // ---- run counters (read by the achievement tracker at game-over) ----
 
     pub fn wardens_killed_this_run(&self) -> u32 {

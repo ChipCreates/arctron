@@ -5,7 +5,10 @@
 // design.
 import type { ImpactStyle, PlatformHaptics } from './haptics';
 
-const EVENT_NAMES = ['fire', 'hit', 'spawn', 'death', 'zap', 'level', 'powerup'] as const;
+// 'shieldsave' appended last, matching engine/src/entities.rs's EngineEvent
+// enum (ShieldSave is appended after PowerUp there too) — this array is
+// order-coupled to that enum's discriminants via drainEvents below.
+const EVENT_NAMES = ['fire', 'hit', 'spawn', 'death', 'zap', 'level', 'powerup', 'shieldsave'] as const;
 type EventName = (typeof EVENT_NAMES)[number];
 
 const MUSIC_SRC = '/sounds/music/background-music.mp3';
@@ -150,6 +153,13 @@ const sfx: Record<EventName, () => void> = {
   zap: () => beep(1200, 0.35, 'sawtooth', 0.2, 80),
   level: () => beep(500, 0.6, 'triangle', 0.15, 900),
   powerup: () => beep(900, 0.12, 'sine', 0.1, 1400),
+  // Distinct bright two-tone rising chime — unlike zap's sawtooth sweep or
+  // powerup's single sine ping — so a shield-save reads as a distinct,
+  // positive event rather than another hit/powerup blip.
+  shieldsave: () => {
+    beep(700, 0.1, 'triangle', 0.14, 1100);
+    setTimeout(() => beep(1000, 0.15, 'triangle', 0.16, 1600), 90);
+  },
 };
 
 // Haptics is new (not in the original), but reuses this same event drain —
@@ -159,6 +169,7 @@ const HAPTICS_FOR_EVENT: Partial<Record<EventName, ImpactStyle>> = {
   death: 'heavy',
   zap: 'medium',
   powerup: 'light',
+  shieldsave: 'medium',
 };
 
 // `codes` matches engine/src/entities.rs's EngineEvent discriminant order

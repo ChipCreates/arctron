@@ -71,6 +71,8 @@ export default function GameChrome({
               wardensKilledThisRun={hud.wardensKilledThisRun}
               powerUpsCollectedThisRun={hud.powerUpsCollectedThisRun}
               comboMultiplier={hud.comboMultiplier}
+              energy={hud.energy}
+              shieldCharges={hud.shieldCharges}
             />
           )}
           {mobileTab === "zap" && <ZapPanel zaps={hud.zaps} doubleFireT={hud.doubleFireT} />}
@@ -82,7 +84,7 @@ export default function GameChrome({
             <DesktopLeftPanel score={hud.score} comboMultiplier={hud.comboMultiplier} />
           </aside>
           <aside id="chrome-right">
-            <DesktopRightPanel lives={hud.lives} />
+            <DesktopRightPanel lives={hud.lives} energy={hud.energy} shieldReady={hud.shieldCharges > 0} />
           </aside>
           {desktopTab === "mission" && (
             <MissionPanel

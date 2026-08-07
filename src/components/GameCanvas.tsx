@@ -32,6 +32,8 @@ export interface HudSnapshot {
   doubleFireT: number;
   wardensKilledThisRun: number;
   powerUpsCollectedThisRun: number;
+  energy: number;
+  shieldCharges: number;
 }
 
 interface GameCanvasProps {
@@ -249,6 +251,8 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
             doubleFireT: w.double_fire_t(),
             wardensKilledThisRun: w.wardens_killed_this_run(),
             powerUpsCollectedThisRun: w.power_ups_collected_this_run(),
+            energy: w.energy(),
+            shieldCharges: w.shield_charges(),
           });
           onAchievementUnlock(recordTick(comboMultiplier));
         }

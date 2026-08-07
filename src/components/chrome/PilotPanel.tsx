@@ -3,16 +3,24 @@ interface PilotPanelProps {
   wardensKilledThisRun: number;
   powerUpsCollectedThisRun: number;
   comboMultiplier: number;
+  energy: number;
+  shieldCharges: number;
 }
 
 // Anchored below the mobile stat row (see .chrome-panel in App.css), never
 // a bottom sheet — this is an action game, so a panel opened via the tab
 // bar must never cover the jog-wheel or Fire hit zones.
+//
+// Surfaces the combo-fed shield status here rather than as its own mobile
+// tab — PILOT already covers "run stats" conceptually, and a 5th tab would
+// be sprawl on a small screen.
 export default function PilotPanel({
   lives,
   wardensKilledThisRun,
   powerUpsCollectedThisRun,
   comboMultiplier,
+  energy,
+  shieldCharges,
 }: PilotPanelProps) {
   return (
     <div className="chrome-panel chrome-pilot-panel">
@@ -31,6 +39,10 @@ export default function PilotPanel({
       <div className="chrome-panel-row">
         <span>COMBO</span>
         <span>x{comboMultiplier}</span>
+      </div>
+      <div className="chrome-panel-row">
+        <span>SHIELD</span>
+        <span>{shieldCharges > 0 ? "READY" : `${Math.round(energy * 100)}%`}</span>
       </div>
     </div>
   );

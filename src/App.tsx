@@ -47,6 +47,8 @@ function App() {
     doubleFireT: 0,
     wardensKilledThisRun: 0,
     powerUpsCollectedThisRun: 0,
+    energy: 0,
+    shieldCharges: 0,
   });
   const [gameState, setGameState] = useState<GameStateName>(STATE.START);
   const [isTouch] = useState(isTouchDevice);
