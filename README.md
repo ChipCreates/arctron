@@ -4,12 +4,10 @@
 
 <h1 align="center">Arctron</h1>
 
-<p align="center">An original vector tube shooter — pilot a marker around the rim of a rotating
-tube, blast enemies climbing out of its center, and clear each wave before they reach you.</p>
+<p align="center">The depths are alive, and they're coming for you. From the center of a shifting geometric arena, waves of enemies erupt outward, closing in with brutal speed. As the lone defender circling the rim, every second counts — track their movement, line up the shot, and cut them down before they break through. Survive one wave, and the arena reshapes itself, sharper and faster, daring you to keep up.</p>
 
 <p align="center">
-  Built with Tauri 2 + React/TypeScript + a Rust/WASM engine.<br/>
-  Targets Android, Linux, Windows, and the Web.
+  Arctron is a modern vector arcade shooter forged from the intensity and simplicity of classic coin-op games. Master the rhythm of movement and fire, carve out your score through precision under pressure, and hold the line against an assault that never stops climbing. Built with Tauri 2, React/TypeScript, and a high-performance Rust/WASM engine, Arctron delivers relentless arcade action to Android, Linux, Windows, and the Web.
 </p>
 
 <p align="center"><a href="https://chipcreates.github.io/arctron/"><strong>▶ Play now in your browser</strong></a></p>
