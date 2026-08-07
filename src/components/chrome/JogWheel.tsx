@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import type { InputManager } from "../../platform/input";
 import { haptics } from "../../platform";
 import { ensureAudio } from "../../platform/audio";
-import { jogWheelDebug } from "./jogWheelDebug"; // TEMPORARY, see that file
 
 interface JogWheelProps {
   inputManager: InputManager;
@@ -91,9 +90,6 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       lastAngle = angleAt(clientX, clientY);
       lastMoveTime = performance.now();
       recentAngularVelocity = 0;
-      // TEMPORARY, see jogWheelDebug.ts
-      jogWheelDebug.active = true;
-      jogWheelDebug.totalDx = 0;
     }
 
     function dragMove(clientX: number, clientY: number) {
@@ -120,9 +116,6 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       // dominate the inertia estimate.
       recentAngularVelocity = recentAngularVelocity * 0.7 + (deltaAngle / dt) * 0.3;
       const arcPixels = deltaAngle * radiusPx;
-      // TEMPORARY, see jogWheelDebug.ts
-      jogWheelDebug.lastDx = arcPixels;
-      jogWheelDebug.totalDx += arcPixels;
       feedDelta(arcPixels, deltaAngle);
     }
 
@@ -132,7 +125,6 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       // window (moving_by_pad) on their own, so it's correct to drop the
       // held flag right away rather than waiting for inertia to finish.
       inputManager.setPadHeld(false);
-      jogWheelDebug.active = false; // TEMPORARY, see jogWheelDebug.ts
       let angularVelocity = recentAngularVelocity;
       if (Math.abs(angularVelocity) < INERTIA_MIN_ANGULAR_VELOCITY) return;
       const inertiaStart = performance.now();
@@ -153,16 +145,12 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       e.preventDefault();
       const t = e.changedTouches[0];
       touchId = t.identifier;
-      jogWheelDebug.touchEvents = 0; // TEMPORARY, see jogWheelDebug.ts
       dragStart(t.clientX, t.clientY);
     }
     function onTouchMove(e: TouchEvent) {
       e.preventDefault();
       for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === touchId) {
-          jogWheelDebug.touchEvents++; // TEMPORARY, see jogWheelDebug.ts
-          dragMove(t.clientX, t.clientY);
-        }
+        if (t.identifier === touchId) dragMove(t.clientX, t.clientY);
       }
     }
     function onTouchEnd(e: TouchEvent) {
@@ -175,14 +163,10 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
     }
     function onMouseDown(e: MouseEvent) {
       mouseDown = true;
-      jogWheelDebug.mouseEvents = 0; // TEMPORARY, see jogWheelDebug.ts
       dragStart(e.clientX, e.clientY);
     }
     function onWindowMouseMove(e: MouseEvent) {
-      if (mouseDown) {
-        jogWheelDebug.mouseEvents++; // TEMPORARY, see jogWheelDebug.ts
-        dragMove(e.clientX, e.clientY);
-      }
+      if (mouseDown) dragMove(e.clientX, e.clientY);
     }
     function onWindowMouseUp() {
       if (mouseDown) {
