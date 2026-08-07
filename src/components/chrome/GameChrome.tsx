@@ -18,6 +18,8 @@ interface GameChromeProps {
   muted: boolean;
   onToggleMute: () => void;
   onTogglePause: () => void;
+  onOpenSettings: () => void;
+  onOpenHelp: () => void;
   difficulty: DifficultyKey;
   dailyMode: boolean;
   highScores: Record<DifficultyKey, number>;
@@ -39,6 +41,8 @@ export default function GameChrome({
   muted,
   onToggleMute,
   onTogglePause,
+  onOpenSettings,
+  onOpenHelp,
   difficulty,
   dailyMode,
   highScores,
@@ -57,6 +61,8 @@ export default function GameChrome({
           paused={paused}
           onToggleMute={onToggleMute}
           onTogglePause={onTogglePause}
+          onOpenSettings={onOpenSettings}
+          onOpenHelp={onOpenHelp}
           activeTab={desktopTab}
           onTabChange={setDesktopTab}
         />

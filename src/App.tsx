@@ -284,6 +284,8 @@ function App() {
         muted={muted}
         onToggleMute={handleToggleMute}
         onTogglePause={handleTogglePause}
+        onOpenSettings={() => handleOpenOverlay("settings")}
+        onOpenHelp={() => handleOpenOverlay("help")}
         difficulty={difficulty}
         dailyMode={dailyMode}
         highScores={highScores}

@@ -44,6 +44,11 @@ export default function PilotPanel({
         <span>SHIELD</span>
         <span>{shieldCharges > 0 ? "READY" : `${Math.round(energy * 100)}%`}</span>
       </div>
+      {/* Same visual language as DesktopRightPanel's ENERGY card — mobile
+          previously only had the text readout above, no equivalent bar. */}
+      <div className={`energy-bar${shieldCharges > 0 ? " ready" : ""}`}>
+        <div className="energy-bar-fill" style={{ width: `${Math.round(energy * 100)}%` }} />
+      </div>
     </div>
   );
 }

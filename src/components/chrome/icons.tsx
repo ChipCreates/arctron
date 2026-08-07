@@ -40,6 +40,36 @@ export function TargetIcon() {
   );
 }
 
+export function SettingsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M17.7 6.3l-1.55 1.55M7.85 16.15l-1.55 1.55M17.7 17.7l-1.55-1.55M7.85 7.85 6.3 6.3"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function HelpIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M9.5 9.3a2.5 2.5 0 1 1 3.55 2.27c-.72.34-1.05.78-1.05 1.43v.3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <circle cx="12" cy="17" r="1.1" fill="currentColor" />
+    </svg>
+  );
+}
+
 interface PauseIconProps {
   paused: boolean;
 }

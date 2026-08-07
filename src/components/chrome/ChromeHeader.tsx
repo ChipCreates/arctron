@@ -1,4 +1,4 @@
-import { SpeakerIcon, PauseIcon } from "./icons";
+import { SpeakerIcon, PauseIcon, SettingsIcon, HelpIcon } from "./icons";
 import DesktopTabNav, { type DesktopTab } from "./DesktopTabNav";
 
 interface ChromeHeaderProps {
@@ -7,6 +7,8 @@ interface ChromeHeaderProps {
   paused: boolean;
   onToggleMute: () => void;
   onTogglePause: () => void;
+  onOpenSettings: () => void;
+  onOpenHelp: () => void;
   activeTab: DesktopTab;
   onTabChange: (tab: DesktopTab) => void;
 }
@@ -17,6 +19,8 @@ export default function ChromeHeader({
   paused,
   onToggleMute,
   onTogglePause,
+  onOpenSettings,
+  onOpenHelp,
   activeTab,
   onTabChange,
 }: ChromeHeaderProps) {
@@ -36,6 +40,19 @@ export default function ChromeHeader({
         <button className="hud-btn hud-icon-btn" onClick={onTogglePause} aria-label={paused ? "Resume" : "Pause"}>
           <PauseIcon paused={paused} />
         </button>
+        {/* Desktop-only direct shortcuts — mobile keeps its existing MENU
+            tab -> PauseOverlay -> SETTINGS/HELP path, no room to spare in a
+            smaller header for two more icons there. */}
+        {!isTouch && (
+          <>
+            <button className="hud-btn hud-icon-btn" onClick={onOpenSettings} aria-label="Settings">
+              <SettingsIcon />
+            </button>
+            <button className="hud-btn hud-icon-btn" onClick={onOpenHelp} aria-label="Help">
+              <HelpIcon />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
