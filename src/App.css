@@ -679,32 +679,64 @@ canvas {
   background: rgba(77, 252, 255, 0.25);
 }
 
-#swipePad {
+/* Rotary jog-wheel — replaces the old invisible #swipePad drag zone with a
+   visible spinner/potentiometer-style control. Fixed circular hit zone;
+   drag-anywhere-in-the-zone (not rim-tracking) is preserved from the old
+   pad, just given a visual home. One placement works for both orientations
+   (unlike the old pad, which had to resize itself to make room), so no
+   portrait/landscape split is needed here. */
+.jog-wheel {
   position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
+  left: 20px;
+  bottom: 28px;
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
   pointer-events: all;
   -webkit-tap-highlight-color: transparent;
-  background: linear-gradient(90deg, rgba(77, 252, 255, 0.05), rgba(77, 252, 255, 0) 80%);
-  border-right: 1px dashed rgba(77, 252, 255, 0.25);
+  touch-action: none;
+  border: 1px solid rgba(77, 252, 255, 0.35);
+  background: radial-gradient(circle at center, rgba(77, 252, 255, 0.05) 0%, rgba(0, 0, 0, 0.35) 70%);
+  box-shadow: 0 0 16px rgba(77, 252, 255, 0.15);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-#swipePad::after {
-  content: '\21D4';
-  font-size: 34px;
-  color: rgba(77, 252, 255, 0.28);
-  text-shadow: 0 0 8px rgba(77, 252, 255, 0.3);
+.jog-wheel.touched {
+  border-color: rgba(77, 252, 255, 0.7);
+  box-shadow: 0 0 22px rgba(77, 252, 255, 0.35);
 }
 
-#swipePad.touched::after {
-  color: rgba(77, 252, 255, 0.6);
+.jog-wheel-dial {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  /* Grip-notch ring via conic-gradient sectors, avoiding per-tick DOM nodes
+     with their own transform-origin math. */
+  background: repeating-conic-gradient(
+    rgba(77, 252, 255, 0.05) 0deg 27deg,
+    rgba(77, 252, 255, 0.22) 27deg 30deg
+  );
+  position: relative;
+  will-change: transform;
+}
+
+.jog-wheel-indicator {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 3px;
+  height: 16px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--neon-cyan);
+  box-shadow: 0 0 6px var(--neon-cyan);
 }
 
 #btnFire {
+  right: 20px;
+  bottom: 28px;
   width: 84px;
   height: 84px;
   border-color: var(--neon-amber);
@@ -714,6 +746,8 @@ canvas {
 }
 
 #btnZap {
+  right: 24px;
+  bottom: 128px;
   width: 56px;
   height: 56px;
   border-color: var(--neon-mag);
@@ -721,47 +755,4 @@ canvas {
   text-shadow: 0 0 6px var(--neon-mag);
   box-shadow: 0 0 12px rgba(255, 47, 214, 0.4);
   font-size: 12px;
-}
-
-/* portrait: swipe pad across the bottom half-width, fire/zap bottom-right */
-@media (orientation:portrait) {
-  #swipePad {
-    width: 52%;
-    top: auto;
-    height: 42%;
-    bottom: 0;
-  }
-
-  #swipePad::after {
-    content: '\2194';
-  }
-
-  #btnZap {
-    right: 20px;
-    bottom: 140px;
-  }
-
-  #btnFire {
-    right: 16px;
-    bottom: 24px;
-  }
-}
-
-/* landscape: swipe pad is the whole left third, fire/zap on the right */
-@media (orientation:landscape) {
-  #swipePad {
-    width: 38%;
-  }
-
-  #btnZap {
-    right: 34px;
-    bottom: calc(50% + 75px);
-    transform: translateY(50%);
-  }
-
-  #btnFire {
-    right: 22px;
-    bottom: calc(50% - 105px);
-    transform: translateY(50%);
-  }
 }

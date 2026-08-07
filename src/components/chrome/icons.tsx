@@ -30,6 +30,16 @@ export function SpeakerIcon({ muted }: SpeakerIconProps) {
   );
 }
 
+export function TargetIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+    </svg>
+  );
+}
+
 interface PauseIconProps {
   paused: boolean;
 }

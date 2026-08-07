@@ -1,86 +1,26 @@
 import { useEffect, useRef } from 'react';
 import type { InputManager } from '../platform/input';
 import { ensureAudio } from '../platform/audio';
+import JogWheel from './chrome/JogWheel';
+import { TargetIcon } from './chrome/icons';
 
 interface TouchControlsProps {
   inputManager: InputManager;
 }
 
-// Verbatim port of vortex.html:566-624's swipe pad (relative-motion rotation,
-// applied immediately on each move rather than a polled snapshot — see
-// InputManager.addPadDeltaPixels) and the fire/zap hold buttons
-// (vortex.html:552-564). Only mounted when isTouchDevice() (App.tsx), same
-// as the original's `#touch.active` gate.
+// Fire/zap hold buttons, ported from vortex.html:552-564. The rotation
+// control itself (formerly an invisible swipe pad here, verbatim from
+// vortex.html:566-624) is now JogWheel — same InputManager.addPadDeltaPixels
+// contract, reworked visual/haptic presentation. Only mounted when
+// isTouchDevice() (App.tsx), same as the original's `#touch.active` gate.
 export default function TouchControls({ inputManager }: TouchControlsProps) {
-  const padRef = useRef<HTMLDivElement | null>(null);
   const fireRef = useRef<HTMLDivElement | null>(null);
   const zapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const pad = padRef.current;
     const fireBtn = fireRef.current;
     const zapBtn = zapRef.current;
-    if (!pad || !fireBtn || !zapBtn) return;
-
-    let padTouchId: number | null = null;
-    let padLastX = 0;
-    let padMouseDown = false;
-
-    function padStart(clientX: number) {
-      ensureAudio();
-      pad!.classList.add('touched');
-      padLastX = clientX;
-    }
-    function padMove(clientX: number) {
-      const dx = clientX - padLastX;
-      padLastX = clientX;
-      inputManager.addPadDeltaPixels(dx);
-    }
-    function padEndVisual() {
-      pad!.classList.remove('touched');
-    }
-
-    function onPadTouchStart(e: TouchEvent) {
-      e.preventDefault();
-      const t = e.changedTouches[0];
-      padTouchId = t.identifier;
-      padStart(t.clientX);
-    }
-    function onPadTouchMove(e: TouchEvent) {
-      e.preventDefault();
-      for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === padTouchId) padMove(t.clientX);
-      }
-    }
-    function onPadTouchEnd(e: TouchEvent) {
-      for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === padTouchId) {
-          padTouchId = null;
-          padEndVisual();
-        }
-      }
-    }
-    function onPadMouseDown(e: MouseEvent) {
-      padMouseDown = true;
-      padStart(e.clientX);
-    }
-    function onWindowMouseMove(e: MouseEvent) {
-      if (padMouseDown) padMove(e.clientX);
-    }
-    function onWindowMouseUp() {
-      if (padMouseDown) {
-        padMouseDown = false;
-        padEndVisual();
-      }
-    }
-
-    pad.addEventListener('touchstart', onPadTouchStart, { passive: false });
-    pad.addEventListener('touchmove', onPadTouchMove, { passive: false });
-    pad.addEventListener('touchend', onPadTouchEnd, { passive: false });
-    pad.addEventListener('touchcancel', onPadTouchEnd, { passive: false });
-    pad.addEventListener('mousedown', onPadMouseDown);
-    window.addEventListener('mousemove', onWindowMouseMove);
-    window.addEventListener('mouseup', onWindowMouseUp);
+    if (!fireBtn || !zapBtn) return;
 
     function bindHold(el: HTMLElement, onDown: () => void, onUp: () => void) {
       const down = (e: Event) => {
@@ -117,13 +57,6 @@ export default function TouchControls({ inputManager }: TouchControlsProps) {
     );
 
     return () => {
-      pad.removeEventListener('touchstart', onPadTouchStart);
-      pad.removeEventListener('touchmove', onPadTouchMove);
-      pad.removeEventListener('touchend', onPadTouchEnd);
-      pad.removeEventListener('touchcancel', onPadTouchEnd);
-      pad.removeEventListener('mousedown', onPadMouseDown);
-      window.removeEventListener('mousemove', onWindowMouseMove);
-      window.removeEventListener('mouseup', onWindowMouseUp);
       unbindFire();
       unbindZap();
     };
@@ -131,12 +64,12 @@ export default function TouchControls({ inputManager }: TouchControlsProps) {
 
   return (
     <div id="touch" className="active">
-      <div id="swipePad" ref={padRef} />
+      <JogWheel inputManager={inputManager} />
       <div className="tbtn" id="btnZap" ref={zapRef}>
         ZAP
       </div>
       <div className="tbtn" id="btnFire" ref={fireRef}>
-        ●
+        <TargetIcon />
       </div>
     </div>
   );
