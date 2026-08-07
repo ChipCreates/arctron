@@ -20,11 +20,50 @@ body {
 }
 
 #stage {
+  --chrome-header-h: 56px;
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   background: #000;
+  display: grid;
+  grid-template-areas:
+    'header header header'
+    'left board right';
+  grid-template-rows: var(--chrome-header-h) 1fr;
+  /* Side gutters default to 0 (mobile: no reserved side space); opened on
+     desktop below. */
+  grid-template-columns: 0px 1fr 0px;
+}
+
+#stage[data-touch='false'] {
+  --chrome-side-w: 220px;
+  grid-template-columns: var(--chrome-side-w) 1fr var(--chrome-side-w);
+}
+
+#chrome-header {
+  grid-area: header;
+  overflow: hidden;
+}
+
+#chrome-left {
+  grid-area: left;
+  overflow: hidden;
+}
+
+#chrome-right {
+  grid-area: right;
+  overflow: hidden;
+}
+
+#board {
+  grid-area: board;
+  position: relative;
+  overflow: hidden;
+  /* Grid items don't shrink below their content size by default — without
+     this a wide/tall canvas child can blow out the board's own grid track. */
+  min-width: 0;
+  min-height: 0;
 }
 
 canvas {
@@ -33,99 +72,54 @@ canvas {
   display: block;
 }
 
-#hud {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+/* ---- Chrome: header, tabs, stat cards, panels ----
+   Two persistent chrome-control styles, deliberately distinct:
+   .hud-btn      — compact, cyan, transparent: persistent nav (header icons,
+                   tab buttons), always on screen.
+   .achievements-btn (below, unchanged) — magenta, larger: modal-dialog
+                   actions (Pause/Settings/Achievements/Help/GameOver/Start).
+*/
+
+#chrome-header {
+  z-index: 9;
+  pointer-events: all;
+}
+
+.chrome-header-inner {
+  height: 100%;
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  gap: 12px;
+  padding: 0 16px;
   box-sizing: border-box;
-  color: var(--neon-cyan);
-  text-shadow: 0 0 6px var(--neon-cyan);
-  font-size: 16px;
-  letter-spacing: 2px;
-  pointer-events: none;
-  z-index: 5;
+  border-bottom: 1px solid rgba(77, 252, 255, 0.25);
+  background: rgba(0, 8, 10, 0.65);
 }
 
-#hud .lives {
-  color: var(--neon-amber);
-  text-shadow: 0 0 6px var(--neon-amber);
-}
-
-#hud .zap {
-  color: var(--neon-mag);
-  text-shadow: 0 0 6px var(--neon-mag);
-}
-
-#kill-progress-row {
-  position: fixed;
-  top: 32px;
-  left: 16px;
+.chrome-brand {
   display: flex;
   align-items: center;
   gap: 8px;
-  pointer-events: none;
-  z-index: 5;
-}
-
-.kill-progress-label {
   color: var(--neon-cyan);
   text-shadow: 0 0 6px var(--neon-cyan);
-  font-size: 10px;
-  letter-spacing: 1px;
+  white-space: nowrap;
 }
 
-.kill-progress {
-  width: 80px;
-  height: 4px;
-  border: 1px solid var(--neon-cyan);
-  border-radius: 2px;
-  overflow: hidden;
+.chrome-brand-mark {
+  font-size: 16px;
 }
 
-.kill-progress-fill {
-  height: 100%;
-  background: var(--neon-cyan);
-  box-shadow: 0 0 6px var(--neon-cyan);
+.chrome-brand-title {
+  font-size: 15px;
+  font-weight: bold;
+  letter-spacing: 3px;
 }
 
-.combo-indicator {
-  position: fixed;
-  top: 52px;
-  left: 16px;
-  color: var(--neon-mag);
-  text-shadow: 0 0 8px var(--neon-mag);
-  font-size: 13px;
-  letter-spacing: 1px;
-  pointer-events: none;
-  z-index: 5;
-}
-
-.double-fire-indicator {
-  position: fixed;
-  top: 70px;
-  left: 16px;
-  color: var(--neon-cyan);
-  text-shadow: 0 0 8px var(--neon-cyan);
-  font-size: 11px;
-  letter-spacing: 1px;
-  pointer-events: none;
-  z-index: 5;
-}
-
-/* Mute/pause buttons (Phase 5, new) — sit below #hud's score row so they
-   don't crowd its space-between layout. */
-#hud-controls {
-  position: fixed;
-  top: 42px;
-  right: 16px;
-  z-index: 9;
+.chrome-header-actions {
   display: flex;
   gap: 8px;
-  pointer-events: all;
+  flex: 0 0 auto;
 }
 
 .hud-btn {
@@ -144,6 +138,259 @@ canvas {
 
 .hud-btn:active {
   opacity: 1;
+}
+
+.hud-icon-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chrome-tab-nav {
+  display: flex;
+  gap: 4px;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.chrome-tab-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: rgba(77, 252, 255, 0.55);
+  padding: 5px 14px;
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 2px;
+  border-radius: 3px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chrome-tab-btn.active {
+  color: var(--neon-mag);
+  border-color: var(--neon-mag);
+  text-shadow: 0 0 6px var(--neon-mag);
+}
+
+/* Stat cards — shared by the mobile stat row and both desktop side panels */
+.stat-card {
+  border: 1px solid rgba(77, 252, 255, 0.3);
+  border-radius: 4px;
+  padding: 6px 10px;
+  background: rgba(0, 12, 16, 0.5);
+}
+
+.stat-card-label {
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.stat-card-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: bold;
+  margin-top: 2px;
+}
+
+.stat-card-cyan .stat-card-value {
+  color: var(--neon-cyan);
+  text-shadow: 0 0 6px var(--neon-cyan);
+}
+
+.stat-card-mag .stat-card-value {
+  color: var(--neon-mag);
+  text-shadow: 0 0 6px var(--neon-mag);
+}
+
+.stat-card-amber .stat-card-value {
+  color: var(--neon-amber);
+  text-shadow: 0 0 6px var(--neon-amber);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+}
+
+/* Mobile: header row + a floating stat-card strip below it */
+.chrome-mobile-stat-row {
+  position: fixed;
+  top: var(--chrome-header-h, 56px);
+  left: 8px;
+  right: 8px;
+  display: flex;
+  gap: 8px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.chrome-mobile-stat-row .stat-card {
+  flex: 1 1 0;
+  pointer-events: all;
+}
+
+.chrome-mobile-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9;
+  display: flex;
+  justify-content: space-around;
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+  background: rgba(0, 8, 10, 0.75);
+  border-top: 1px solid rgba(77, 252, 255, 0.25);
+  pointer-events: all;
+}
+
+.chrome-mobile-tab {
+  background: transparent;
+  border: none;
+  color: rgba(77, 252, 255, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-family: inherit;
+  padding: 4px 10px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chrome-mobile-tab-icon {
+  font-size: 16px;
+}
+
+.chrome-mobile-tab-label {
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+
+.chrome-mobile-tab.active {
+  color: var(--neon-mag);
+  text-shadow: 0 0 6px var(--neon-mag);
+}
+
+/* Non-modal panels opened via a tab (PILOT/ZAP mobile, MISSION/STATS
+   desktop) — floating readouts over the live, still-ticking canvas, not a
+   pause-triggering overlay. Anchored below the stat row / header so they
+   never cover the jog-wheel or Fire button hit zones. */
+.chrome-panel {
+  position: fixed;
+  z-index: 7;
+  background: rgba(0, 10, 14, 0.85);
+  border: 1px solid rgba(77, 252, 255, 0.35);
+  border-radius: 6px;
+  padding: 10px 14px;
+  color: var(--neon-cyan);
+  font-size: 12px;
+  letter-spacing: 1px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.chrome-pilot-panel,
+.chrome-zap-panel {
+  top: calc(var(--chrome-header-h, 56px) + 60px);
+  left: 8px;
+  right: 8px;
+  bottom: 84px;
+}
+
+.chrome-mission-panel,
+.chrome-stats-panel {
+  top: calc(var(--chrome-header-h, 56px) + 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(90vw, 420px);
+}
+
+.chrome-panel-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(77, 252, 255, 0.12);
+}
+
+.chrome-panel-note {
+  margin: 8px 0 0;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.mission-progress-label {
+  margin-top: 8px;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+.mission-progress {
+  width: 100%;
+  height: 5px;
+  margin-top: 4px;
+  border: 1px solid var(--neon-cyan);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.mission-progress-fill {
+  height: 100%;
+  background: var(--neon-cyan);
+  box-shadow: 0 0 6px var(--neon-cyan);
+}
+
+/* Desktop side panels */
+.chrome-side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 10px;
+}
+
+.shield-row {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.shield-icon {
+  font-size: 16px;
+}
+
+.energy-bar {
+  width: 100%;
+  height: 10px;
+  border: 1px solid var(--neon-cyan);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.energy-bar-fill {
+  height: 100%;
+  background: var(--neon-cyan);
+  box-shadow: 0 0 6px var(--neon-cyan);
+  transition: width 0.2s linear;
+}
+
+.energy-bar.ready {
+  border-color: var(--neon-mag);
+  box-shadow: 0 0 10px var(--neon-mag);
+}
+
+.energy-bar.ready .energy-bar-fill {
+  background: var(--neon-mag);
+  box-shadow: 0 0 8px var(--neon-mag);
 }
 
 #overlay {

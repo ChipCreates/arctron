@@ -10,6 +10,10 @@ interface SettingsOverlayProps {
   muted: boolean;
   onToggleMute: () => void;
   onClose: () => void;
+  // True when opened mid-run (from PauseOverlay) rather than pre-game —
+  // difficulty/daily-mode only feed startOptions, read at the next
+  // handleStart, so changing them here has no effect on the active run.
+  appliesNextRunOnly?: boolean;
 }
 
 const DIFFICULTIES: { key: DifficultyKey; label: string }[] = [
@@ -27,10 +31,13 @@ export default function SettingsOverlay({
   muted,
   onToggleMute,
   onClose,
+  appliesNextRunOnly = false,
 }: SettingsOverlayProps) {
   return (
     <div id="overlay" onClick={onClose}>
       <h1>Settings</h1>
+
+      {appliesNextRunOnly && <p>Difficulty &amp; Daily Challenge changes apply next run</p>}
 
       <div className="difficulty-picker" onClick={(e) => e.stopPropagation()}>
         {DIFFICULTIES.map(({ key, label }) => (

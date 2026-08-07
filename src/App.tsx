@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import GameCanvas, { type GameCanvasHandle, type HudSnapshot, type StartOptions } from "./components/GameCanvas";
-import Hud from "./components/Hud";
+import GameChrome from "./components/chrome/GameChrome";
 import StartScreen from "./components/StartScreen";
 import GameOverOverlay from "./components/GameOverOverlay";
 import PauseOverlay from "./components/PauseOverlay";
@@ -25,6 +25,12 @@ import {
 import "./App.css";
 
 const DIFFICULTY_CODE: Record<DifficultyKey, 0 | 1 | 2> = { casual: 0, classic: 1, insane: 2 };
+
+// Settings/Achievements/Help are mutually exclusive with each other and with
+// PauseOverlay — a single nullable field (rather than three booleans) makes
+// that invariant structural instead of relying on callers never setting two
+// at once.
+type OverlayKind = "settings" | "achievements" | "help" | null;
 
 function App() {
   const canvasRef = useRef<GameCanvasHandle>(null);
@@ -51,9 +57,11 @@ function App() {
   const [difficulty, setDifficulty] = useState<DifficultyKey>("classic");
   const [dailyMode, setDailyMode] = useState(false);
   const [dailyBest, setDailyBest] = useState<number | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
-  const [showAchievements, setShowAchievements] = useState(false);
-  const [showHelp, setShowHelp] = useState(false);
+  const [activeOverlay, setActiveOverlay] = useState<OverlayKind>(null);
+  // Set when handleOpenOverlay is the thing that paused the run, so
+  // handleCloseOverlay only resumes if it was the one that paused — a
+  // manually-paused-then-opened-Settings run should stay paused on close.
+  const overlayAutoPausedRef = useRef(false);
   const [unlockedAchievements, setUnlockedAchievements] = useState<Partial<Record<string, string>>>({});
   const [pendingUnlocks, setPendingUnlocks] = useState<AchievementId[]>([]);
 
@@ -205,26 +213,49 @@ function App() {
     canvasRef.current?.quitToMenu();
   }, []);
 
+  // Settings/Achievements/Help can now be opened mid-run (from PauseOverlay),
+  // not just pre-game from StartScreen. Opening one mid-run pauses the sim —
+  // without this, w.tick() keeps running (and keyboard/touch input keeps
+  // reaching it) invisibly underneath the overlay. Only auto-pause if the
+  // run wasn't already paused, and only auto-resume on close if this call is
+  // what paused it.
+  const handleOpenOverlay = useCallback(
+    (kind: Exclude<OverlayKind, null>) => {
+      setActiveOverlay(kind);
+      if (gameState === STATE.PLAY && !paused) {
+        overlayAutoPausedRef.current = true;
+        handleTogglePause();
+      }
+    },
+    [gameState, paused, handleTogglePause],
+  );
+
+  const handleCloseOverlay = useCallback(() => {
+    setActiveOverlay(null);
+    if (overlayAutoPausedRef.current) {
+      overlayAutoPausedRef.current = false;
+      handleTogglePause();
+    }
+  }, [handleTogglePause]);
+
   // Android hardware/gesture back button, routed through whichever overlay
-  // is currently on top: close it if one's open, otherwise pause (or, if
-  // already paused, quit to menu) during a run, otherwise quit the app from
-  // the start screen. Kept in a ref so the listener (registered once, since
+  // is currently on top: close it if one's open, otherwise step back one
+  // level (Game Over -> quit to menu; mid-run pause/quit; start screen ->
+  // quit app). Kept in a ref so the listener (registered once, since
   // onBackButtonPress is an async plugin subscription) always sees fresh
   // state without needing to re-subscribe on every render.
   const handleBack = useCallback(() => {
-    if (showSettings) {
-      setShowSettings(false);
-    } else if (showAchievements) {
-      setShowAchievements(false);
-    } else if (showHelp) {
-      setShowHelp(false);
+    if (activeOverlay) {
+      handleCloseOverlay();
+    } else if (gameState === STATE.OVER) {
+      handleQuitToMenu();
     } else if (gameState === STATE.PLAY) {
       if (paused) handleQuitToMenu();
       else handleTogglePause();
     } else if (gameState === STATE.START) {
       appControl.quit();
     }
-  }, [showSettings, showAchievements, showHelp, gameState, paused, handleQuitToMenu, handleTogglePause]);
+  }, [activeOverlay, gameState, paused, handleCloseOverlay, handleQuitToMenu, handleTogglePause]);
   const handleBackRef = useRef(handleBack);
   handleBackRef.current = handleBack;
 
@@ -233,7 +264,7 @@ function App() {
   }, []);
 
   return (
-    <div id="stage">
+    <div id="stage" data-touch={isTouch}>
       <GameCanvas
         ref={canvasRef}
         onHud={setHud}
@@ -242,36 +273,36 @@ function App() {
         inputManager={inputManagerRef.current}
         startOptions={startOptions}
         onAchievementUnlock={reportUnlocks}
+        isTouch={isTouch}
       />
-      <Hud
-        score={hud.score}
-        level={hud.level}
-        zaps={hud.zaps}
-        lives={hud.lives}
-        killsThisLevel={hud.killsThisLevel}
-        killsNeeded={hud.killsNeeded}
-        comboMultiplier={hud.comboMultiplier}
-        doubleFireT={hud.doubleFireT}
-        muted={muted}
+      <GameChrome
+        isTouch={isTouch}
+        hud={hud}
         paused={paused}
+        muted={muted}
         onToggleMute={handleToggleMute}
         onTogglePause={handleTogglePause}
+        difficulty={difficulty}
+        dailyMode={dailyMode}
+        highScores={highScores}
+        dailyBest={dailyBest}
+        unlockedAchievements={unlockedAchievements}
       />
       <AchievementToast unlockedIds={pendingUnlocks} />
       {isTouch && <TouchControls inputManager={inputManagerRef.current} />}
-      {gameState === STATE.START && !showSettings && !showAchievements && !showHelp && (
+      {gameState === STATE.START && activeOverlay === null && (
         <StartScreen
           onStart={handleStart}
           lastScore={lastScore}
           bestScore={highScores[difficulty]}
           difficulty={difficulty}
           dailyMode={dailyMode}
-          onOpenSettings={() => setShowSettings(true)}
-          onOpenAchievements={() => setShowAchievements(true)}
-          onOpenHelp={() => setShowHelp(true)}
+          onOpenSettings={() => handleOpenOverlay("settings")}
+          onOpenAchievements={() => handleOpenOverlay("achievements")}
+          onOpenHelp={() => handleOpenOverlay("help")}
         />
       )}
-      {showSettings && (
+      {activeOverlay === "settings" && (
         <SettingsOverlay
           difficulty={difficulty}
           onDifficultyChange={handleDifficultyChange}
@@ -280,19 +311,23 @@ function App() {
           dailyBest={dailyBest}
           muted={muted}
           onToggleMute={handleToggleMute}
-          onClose={() => setShowSettings(false)}
+          onClose={handleCloseOverlay}
+          appliesNextRunOnly={gameState === STATE.PLAY}
         />
       )}
-      {showAchievements && (
-        <AchievementsOverlay unlocked={unlockedAchievements} onClose={() => setShowAchievements(false)} />
+      {activeOverlay === "achievements" && (
+        <AchievementsOverlay unlocked={unlockedAchievements} onClose={handleCloseOverlay} />
       )}
-      {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
+      {activeOverlay === "help" && <HelpOverlay onClose={handleCloseOverlay} />}
       {gameState === STATE.OVER && <GameOverOverlay score={hud.score} onRetry={handleStart} />}
-      {paused && gameState === STATE.PLAY && (
+      {paused && gameState === STATE.PLAY && activeOverlay === null && (
         <PauseOverlay
           onResume={handleTogglePause}
           onQuitToMenu={handleQuitToMenu}
           onQuitApp={appControl.canQuit ? appControl.quit : null}
+          onOpenSettings={() => handleOpenOverlay("settings")}
+          onOpenAchievements={() => handleOpenOverlay("achievements")}
+          onOpenHelp={() => handleOpenOverlay("help")}
         />
       )}
     </div>

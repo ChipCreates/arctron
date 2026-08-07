@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { World, STATE, stateName, type GameStateName } from '../engine/wasm';
 import { render } from '../engine/render';
-import { isTouchDevice, type InputManager } from '../platform/input';
+import type { InputManager } from '../platform/input';
 import { drainEvents, containsHitEvent } from '../platform/audio';
 import { haptics } from '../platform';
 import { recordEvents, recordTick, resetLevelTrackers, type AchievementId } from '../platform/achievements';
@@ -41,6 +41,7 @@ interface GameCanvasProps {
   inputManager: InputManager;
   startOptions: StartOptions;
   onAchievementUnlock: (ids: AchievementId[]) => void;
+  isTouch: boolean;
 }
 
 // Baked-in fixed simulation step, mirroring engine/src/game.rs's FIXED_DT.
@@ -61,9 +62,10 @@ interface Viewport {
 }
 
 const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCanvas(
-  { onHud, onGameState, onPauseChange, inputManager, startOptions, onAchievementUnlock },
+  { onHud, onGameState, onPauseChange, inputManager, startOptions, onAchievementUnlock, isTouch },
   ref,
 ) {
+  const boardRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<World | null>(null);
   const viewportRef = useRef<Viewport>({ w: 0, h: 0, isTouch: false });
@@ -96,16 +98,18 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
   }));
 
   useEffect(() => {
+    const board = boardRef.current;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
+    if (!board || !canvas || !ctx) return;
 
-    const isTouch = isTouchDevice();
-
-    // DPR-aware resize, ported from vortex.html's resize().
+    // DPR-aware resize, ported from vortex.html's resize() — measures the
+    // #board grid cell (App.css), not the window, so the game board sizes to
+    // whatever space the surrounding chrome (header/side panels) leaves it.
     function resize() {
+      const rect = board!.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = window.innerWidth, h = window.innerHeight;
+      const w = rect.width, h = rect.height;
       canvas!.width = Math.round(w * dpr);
       canvas!.height = Math.round(h * dpr);
       canvas!.style.width = w + 'px';
@@ -114,7 +118,13 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       viewportRef.current = { w, h, isTouch };
     }
     resize();
-    window.addEventListener('resize', resize);
+    // Catches any change in #board's own box (chrome panels resizing,
+    // orientation changes, window resizes) — a superset of a bare window
+    // resize listener.
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(board);
+    // Mobile browsers sometimes report a stale layout mid-rotation; redundant
+    // with the observer above but cheap insurance.
     const onOrientationChange = () => setTimeout(resize, 150);
     window.addEventListener('orientationchange', onOrientationChange);
 
@@ -249,7 +259,7 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
 
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener('resize', resize);
+      resizeObserver.disconnect();
       window.removeEventListener('orientationchange', onOrientationChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('blur', onBlur);
@@ -257,9 +267,13 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       worldRef.current?.free();
       worldRef.current = null;
     };
-  }, [onHud, onGameState, onPauseChange, inputManager, onAchievementUnlock]);
+  }, [onHud, onGameState, onPauseChange, inputManager, onAchievementUnlock, isTouch]);
 
-  return <canvas ref={canvasRef} id="c" />;
+  return (
+    <div id="board" ref={boardRef}>
+      <canvas ref={canvasRef} id="c" />
+    </div>
+  );
 });
 
 export default GameCanvas;
