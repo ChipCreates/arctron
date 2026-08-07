@@ -23,7 +23,7 @@ export default function StartScreen({
 }: StartScreenProps) {
   return (
     <div id="overlay" onClick={onStart}>
-      <img src="/pwa-512.png" alt="Arctron" className="start-logo" />
+      <img src={`${import.meta.env.BASE_URL}pwa-512.png`} alt="Arctron" className="start-logo" />
       <h1 className="brand-title">Arctron</h1>
       <p>an original vector tube shooter</p>
 
