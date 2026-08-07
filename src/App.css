@@ -428,8 +428,12 @@ canvas {
 /* Help is long-form reference content (enemy/power-up tables, license text)
    read over a live, still-rendering game board behind it — unlike the other
    #overlay uses (pause, settings, ...), a translucent backdrop makes it hard
-   to read, so it gets a solid one instead of #overlay's shared rgba. */
-.help-overlay {
+   to read, so it gets a solid one instead of #overlay's shared rgba.
+   Combined #overlay.help-overlay (not just .help-overlay) so this actually
+   beats the plain #overlay rule above — an ID selector always outweighs a
+   class selector regardless of source order, so a bare class override
+   would never win against #overlay's own background. */
+#overlay.help-overlay {
   background: rgba(0, 8, 10, 0.98);
 }
 
