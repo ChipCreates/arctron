@@ -178,6 +178,11 @@ pub struct Star {
 pub enum PowerUpKind {
     DoubleFire,
     BonusZap,
+    // Original to Arctron, not ported from Tempest — see game.rs's drop-
+    // selection weights and kill_player/collection effects.
+    Shield,
+    ExtraLife,
+    ScoreSurge,
 }
 
 /// A rare kill-drop, climbing the same z/lane/speed path an enemy does —

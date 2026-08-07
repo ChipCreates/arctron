@@ -43,6 +43,8 @@ const COMBO_MULT_CAP: u32 = 5;
 const POWERUP_DROP_CHANCE: f32 = 0.04;
 const POWERUP_SPEED: f32 = 0.12;
 const DOUBLE_FIRE_DUR: f32 = 6.0;
+/// Instant score awarded by a ScoreSurge pickup.
+const SCORE_SURGE_BONUS: u32 = 500;
 
 /// How long the snap-to-nearest-lane ease waits after the last real
 /// movement input before it starts pulling f_lane toward the nearest whole
@@ -549,10 +551,20 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         g.events.push(EngineEvent::Hit);
         g.flash_t = HIT_FLASH_DUR;
         if g.rng.next_f32() < POWERUP_DROP_CHANCE {
-            let pu_kind = if g.rng.next_f32() < 0.5 {
+            // Weighted so the two original kinds stay the common case;
+            // Shield and especially ExtraLife are meant to feel like a
+            // notable find, not a routine one.
+            let roll = g.rng.next_f32();
+            let pu_kind = if roll < 0.32 {
                 PowerUpKind::DoubleFire
-            } else {
+            } else if roll < 0.64 {
                 PowerUpKind::BonusZap
+            } else if roll < 0.89 {
+                PowerUpKind::ScoreSurge
+            } else if roll < 0.97 {
+                PowerUpKind::Shield
+            } else {
+                PowerUpKind::ExtraLife
             };
             g.power_ups.push(PowerUp {
                 kind: pu_kind,
@@ -614,10 +626,10 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         pu.z -= pu.speed * dt;
         if pu.z <= 0.0 {
             if pu.lane == g.player.lane && !g.player.dead {
-                // power_up_flash_kind: 0 = DoubleFire, 1 = BonusZap — matches
-                // lib.rs's power_up_type_code() mapping (kept independent
-                // here since this is a transient render hint, not the same
-                // concept as that getter's power-up-in-flight list).
+                // power_up_flash_kind matches lib.rs's power_up_type_code()
+                // mapping (kept independent here since this is a transient
+                // render hint, not the same concept as that getter's
+                // power-up-in-flight list).
                 match pu.kind {
                     PowerUpKind::DoubleFire => {
                         g.double_fire_t = DOUBLE_FIRE_DUR;
@@ -626,6 +638,25 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
                     PowerUpKind::BonusZap => {
                         g.zaps += 1;
                         g.power_up_flash_kind = 1;
+                    }
+                    PowerUpKind::Shield => {
+                        // A charge is already capped at 1 (see the combo-fed
+                        // Energy mechanic) — collecting one while already
+                        // banked is a (rare, bad-luck) no-op rather than
+                        // stacking, same as any other maxed pickup.
+                        if g.shield_charges == 0 {
+                            g.shield_charges = 1;
+                            g.energy = 1.0;
+                        }
+                        g.power_up_flash_kind = 2;
+                    }
+                    PowerUpKind::ExtraLife => {
+                        g.lives += 1;
+                        g.power_up_flash_kind = 3;
+                    }
+                    PowerUpKind::ScoreSurge => {
+                        g.score += SCORE_SURGE_BONUS;
+                        g.power_up_flash_kind = 4;
                     }
                 }
                 g.power_up_flash_t = POWER_UP_FLASH_DUR;
@@ -1336,6 +1367,77 @@ mod tests {
             tick(&mut g, VIEWPORT);
         }
         assert_eq!(g.power_up_flash_t, 0.0);
+    }
+
+    #[test]
+    fn powerup_shield_grants_a_charge_when_none_is_banked() {
+        let mut g = make_state();
+        g.player.lane = 0;
+        g.power_ups.push(PowerUp {
+            kind: PowerUpKind::Shield,
+            lane: 0,
+            z: 0.005,
+            speed: 1.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+        assert_eq!(g.shield_charges, 1);
+        assert_eq!(g.energy, 1.0);
+        assert_eq!(g.power_up_flash_kind, 2);
+    }
+
+    #[test]
+    fn powerup_shield_is_a_no_op_when_a_charge_is_already_banked() {
+        let mut g = make_state();
+        g.player.lane = 0;
+        g.shield_charges = 1;
+        g.energy = 1.0;
+        g.power_ups.push(PowerUp {
+            kind: PowerUpKind::Shield,
+            lane: 0,
+            z: 0.005,
+            speed: 1.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+        assert_eq!(g.shield_charges, 1, "shield cap is 1 — collecting another shouldn't stack");
+        // Still collected (and still flashes) even though the effect no-ops.
+        assert_eq!(g.power_ups_collected_this_run, 1);
+        assert!(g.power_up_flash_t > 0.0);
+    }
+
+    #[test]
+    fn powerup_extra_life_increments_lives() {
+        let mut g = make_state();
+        g.player.lane = 0;
+        let lives_before = g.lives;
+        g.power_ups.push(PowerUp {
+            kind: PowerUpKind::ExtraLife,
+            lane: 0,
+            z: 0.005,
+            speed: 1.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+        assert_eq!(g.lives, lives_before + 1);
+        assert_eq!(g.power_up_flash_kind, 3);
+    }
+
+    #[test]
+    fn powerup_score_surge_awards_instant_bonus() {
+        let mut g = make_state();
+        g.player.lane = 0;
+        let score_before = g.score;
+        g.power_ups.push(PowerUp {
+            kind: PowerUpKind::ScoreSurge,
+            lane: 0,
+            z: 0.005,
+            speed: 1.0,
+            dead: false,
+        });
+        tick(&mut g, VIEWPORT);
+        assert_eq!(g.score, score_before + SCORE_SURGE_BONUS);
+        assert_eq!(g.power_up_flash_kind, 4);
     }
 
     #[test]

@@ -728,6 +728,12 @@ canvas {
   box-shadow: 0 0 8px rgba(77, 252, 255, 0.2);
 }
 
+.help-icon-svg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .help-icon-name {
   font-size: 13px;
   font-weight: bold;

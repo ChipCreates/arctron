@@ -47,6 +47,9 @@ fn power_up_type_code(k: entities::PowerUpKind) -> u8 {
     match k {
         entities::PowerUpKind::DoubleFire => 0,
         entities::PowerUpKind::BonusZap => 1,
+        entities::PowerUpKind::Shield => 2,
+        entities::PowerUpKind::ExtraLife => 3,
+        entities::PowerUpKind::ScoreSurge => 4,
     }
 }
 

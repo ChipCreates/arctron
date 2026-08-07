@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import licenseText from "../../LICENSE?raw";
 import talonImg from "../../docs/images/enemy-talon.png";
 import bulwarkImg from "../../docs/images/enemy-bulwark.png";
@@ -9,6 +10,42 @@ import bonusZapImg from "../../docs/images/power-bonus-zap.png";
 
 interface HelpOverlayProps {
   onClose: () => void;
+}
+
+// Shield/ExtraLife/ScoreSurge are original to Arctron (not in the source
+// README's pre-existing PNG art), so they get inline SVGs instead — drawn
+// with the same shapes as their in-game render.ts equivalents (hexagon,
+// plus, sparkle) so the Help entry visually matches what you see in-run.
+function ShieldIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true">
+      <polygon
+        points="12,2 20,7 20,17 12,22 4,17 4,7"
+        fill="none"
+        stroke="#ffb020"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+function ExtraLifeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true">
+      <path d="M12 3v18M3 12h18" fill="none" stroke="#4dff88" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ScoreSurgeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true">
+      <path
+        d="M12 2 L15 9 L22 9 L16.5 13.5 L18.5 21 L12 16.5 L5.5 21 L7.5 13.5 L2 9 L9 9 Z"
+        fill="#ffd700"
+      />
+    </svg>
+  );
 }
 
 const ENEMIES = [
@@ -29,9 +66,23 @@ const ENEMIES = [
   },
 ];
 
-const POWER_UPS = [
+interface PowerUpEntry {
+  name: string;
+  desc: string;
+  img?: string;
+  icon?: ReactNode;
+}
+
+const POWER_UPS: PowerUpEntry[] = [
   { img: doubleFireImg, name: "Double Fire", desc: "Faster fire rate and a higher bullet cap for 6 seconds." },
   { img: bonusZapImg, name: "Bonus Zap", desc: "+1 zap charge." },
+  {
+    icon: <ShieldIcon />,
+    name: "Shield",
+    desc: "Grants a shield charge (if you don't already have one banked) — absorbs your next hit instead of costing a life.",
+  },
+  { icon: <ExtraLifeIcon />, name: "Extra Life", desc: "+1 life. The rarest drop." },
+  { icon: <ScoreSurgeIcon />, name: "Score Surge", desc: "An instant +500 point bonus." },
 ];
 
 const KEYBOARD_CONTROLS = [
@@ -120,11 +171,19 @@ export default function HelpOverlay({ onClose }: HelpOverlayProps) {
 
         <section className="help-section">
           <h2>Power-ups</h2>
-          <p>Rare drops from direct-fire kills — zap kills never drop one.</p>
+          <p>
+            Rare drops from direct-fire kills — zap kills never drop one. Double Fire and Bonus
+            Zap are the most common; Score Surge less so; Shield uncommon; Extra Life rarest of
+            all.
+          </p>
           <div className="help-icon-table">
             {POWER_UPS.map((p) => (
               <div className="help-icon-row" key={p.name}>
-                <img src={p.img} alt={p.name} className="help-icon-img" width={48} height={48} />
+                {p.img ? (
+                  <img src={p.img} alt={p.name} className="help-icon-img" width={48} height={48} />
+                ) : (
+                  <div className="help-icon-img help-icon-svg">{p.icon}</div>
+                )}
                 <div>
                   <div className="help-icon-name">{p.name}</div>
                   <div className="help-icon-desc">{p.desc}</div>

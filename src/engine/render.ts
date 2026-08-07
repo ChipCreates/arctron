@@ -204,7 +204,7 @@ function drawPowerUp(
     ctx.beginPath();
     ctx.arc(0, 0, size * 0.85, 0, Math.PI * 2);
     ctx.stroke();
-  } else {
+  } else if (typeCode === 1) {
     // bonus zap — magenta bolt, matches the zap-flash color
     ctx.strokeStyle = '#ff2fd6';
     ctx.fillStyle = '#ff2fd6';
@@ -220,6 +220,55 @@ function drawPowerUp(
     ctx.lineTo(size * 0.05, size * 0.15);
     ctx.closePath();
     ctx.fill();
+  } else if (typeCode === 2) {
+    // shield — amber hexagon outline, matches CORE_INTEGRITY's color theme
+    ctx.strokeStyle = '#ffb020';
+    ctx.shadowColor = '#ffb020';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i - Math.PI / 2;
+      const px = Math.cos(a) * size * 0.8;
+      const py = Math.sin(a) * size * 0.8;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  } else if (typeCode === 3) {
+    // extra life — green plus
+    ctx.strokeStyle = '#4dff88';
+    ctx.shadowColor = '#4dff88';
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2.5;
+    const arm = size * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(0, -arm);
+    ctx.lineTo(0, arm);
+    ctx.moveTo(-arm, 0);
+    ctx.lineTo(arm, 0);
+    ctx.stroke();
+  } else {
+    // score surge — gold 4-point sparkle
+    ctx.strokeStyle = '#ffd700';
+    ctx.fillStyle = '#ffd700';
+    ctx.shadowColor = '#ffd700';
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI / 2) * i;
+      const outerX = Math.cos(a) * size;
+      const outerY = Math.sin(a) * size;
+      const innerA = a + Math.PI / 4;
+      const innerX = Math.cos(innerA) * size * 0.35;
+      const innerY = Math.sin(innerA) * size * 0.35;
+      if (i === 0) ctx.moveTo(outerX, outerY);
+      else ctx.lineTo(outerX, outerY);
+      ctx.lineTo(innerX, innerY);
+    }
+    ctx.closePath();
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -229,8 +278,9 @@ function drawPowerUp(
 const POWER_UP_FLASH_DUR = 0.5;
 
 // On-player pickup flourish, distinct per power-up kind (matches lib.rs's
-// power_up_type_code() mapping: 0 = DoubleFire, 1 = BonusZap). `progress`
-// runs 1 -> 0 as the effect fades (power_up_flash_t / POWER_UP_FLASH_DUR).
+// power_up_type_code() mapping: 0 = DoubleFire, 1 = BonusZap, 2 = Shield,
+// 3 = ExtraLife, 4 = ScoreSurge). `progress` runs 1 -> 0 as the effect fades
+// (power_up_flash_t / POWER_UP_FLASH_DUR).
 function drawPowerUpFlash(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -254,7 +304,7 @@ function drawPowerUpFlash(
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.stroke();
     }
-  } else {
+  } else if (kind === 1) {
     // Bonus Zap: a single magenta burst ring, matching the zap flash color.
     ctx.strokeStyle = '#ff2fd6';
     ctx.shadowColor = '#ff2fd6';
@@ -265,6 +315,56 @@ function drawPowerUpFlash(
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (kind === 2) {
+    // Shield: an expanding amber hexagon outline (echoes CORE_INTEGRITY's
+    // shield-icon color) fading as it grows.
+    ctx.strokeStyle = '#ffb020';
+    ctx.shadowColor = '#ffb020';
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 2.5;
+    const radius = 10 + age * 28;
+    ctx.globalAlpha = progress * (1 - age);
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i - Math.PI / 2;
+      const px = cx + Math.cos(a) * radius;
+      const py = cy + Math.sin(a) * radius;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  } else if (kind === 3) {
+    // Extra Life: a green plus-cross burst expanding outward from center.
+    ctx.strokeStyle = '#4dff88';
+    ctx.shadowColor = '#4dff88';
+    ctx.shadowBlur = 14;
+    ctx.lineWidth = 3;
+    const arm = 10 + age * 24;
+    ctx.globalAlpha = progress * (1 - age);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - arm);
+    ctx.lineTo(cx, cy + arm);
+    ctx.moveTo(cx - arm, cy);
+    ctx.lineTo(cx + arm, cy);
+    ctx.stroke();
+  } else {
+    // Score Surge: small gold sparkles radiating outward, slowly rotating.
+    ctx.strokeStyle = '#ffd700';
+    ctx.fillStyle = '#ffd700';
+    ctx.shadowColor = '#ffd700';
+    ctx.shadowBlur = 10;
+    const count = 5;
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + age * 1.5;
+      const dist = 8 + age * 26;
+      const sx = cx + Math.cos(a) * dist;
+      const sy = cy + Math.sin(a) * dist;
+      ctx.globalAlpha = progress * (1 - age);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
