@@ -51,8 +51,8 @@ let too many through and you lose a life. Clear a level's kill quota to advance 
 
 | Action | Control |
 |---|---|
-| Move | Swipe the left pad |
-| Fire | ● button |
+| Move | Trace an arc around the jog wheel |
+| Fire | Target-icon button |
 | Zap | ZAP button |
 
 **Navigation**
@@ -61,9 +61,11 @@ The start screen has three buttons: **SETTINGS** (difficulty, Daily Challenge, s
 **ACHIEVEMENTS**, and **HELP**. Tap or press fire anywhere else on the start screen to launch a
 run.
 
-Pausing mid-run (P/Esc, or the HUD's PAUSE button) opens **RESUME** / **MENU** / **QUIT** — MENU
-abandons the current run back to the start screen, QUIT closes the app (native builds only; a
-browser tab has no window for the app to close). On Android, the hardware/gesture back button
+Pausing mid-run (P/Esc, or the header's pause icon) opens **RESUME** / **MENU** / **QUIT**, plus
+**SETTINGS** / **ACHIEVEMENTS** / **HELP** — reachable mid-run this way, not just from the start
+screen. MENU abandons the current run back to the start screen, QUIT closes the app (native
+builds only; a browser tab has no window for the app to close). On desktop, Settings and Help are
+also one click away directly from the header. On Android, the hardware/gesture back button
 follows the same hierarchy automatically: it closes whichever menu is open, then pauses an
 active run, then quits to the start screen, then exits the app.
 
@@ -83,12 +85,16 @@ as you clear levels.
 
 ## Power-ups
 
-Rare drops from direct kills (not zap kills):
+Rare drops from direct kills (not zap kills). Double Fire and Bonus Zap are the most common;
+Score Surge less so; Shield uncommon; Extra Life rarest of all.
 
 | | Name | Effect |
 |---|---|---|
 | <img src="docs/images/power-double-fire.png" width="48" /> | **Double Fire** | Faster fire rate and a higher bullet cap for 6 seconds. |
 | <img src="docs/images/power-bonus-zap.png" width="48" /> | **Bonus Zap** | +1 zap charge. |
+| <img src="docs/images/power-score-surge.svg" width="48" /> | **Score Surge** | An instant +500 point bonus. |
+| <img src="docs/images/power-shield.svg" width="48" /> | **Shield** | Grants a shield charge (if you don't already have one banked) — absorbs your next hit instead of costing a life. |
+| <img src="docs/images/power-extra-life.svg" width="48" /> | **Extra Life** | +1 life. |
 
 ## Scoring & tactics
 
@@ -98,6 +104,9 @@ Rare drops from direct kills (not zap kills):
 - **Zap bank bonus** — zap clears every enemy on screen instantly but is limited per level;
   any zaps left unused when you clear a level convert to bonus points instead of being
   discarded.
+- **Energy / Shield** — landing direct-fire kills (zap kills don't count) fills an Energy meter;
+  once full, you bank one shield charge that absorbs your next hit instead of costing a life.
+  Energy survives idle periods, but resets if you take a hit with no charge banked.
 - **Difficulty** changes enemy speed, spawn pacing, starting lives, and zap allotment (see
   below) — enemy composition itself doesn't change.
 
