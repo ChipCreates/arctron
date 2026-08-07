@@ -4,6 +4,12 @@
 
 <h1 align="center">Arctron</h1>
 
+<p align="center">
+  <a href="https://github.com/ChipCreates/arctron/actions/workflows/pages.yml"><img src="https://github.com/ChipCreates/arctron/actions/workflows/pages.yml/badge.svg" alt="Build status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+  <a href="https://github.com/ChipCreates/arctron/releases"><img src="https://img.shields.io/github/v/release/ChipCreates/arctron" alt="Latest release" /></a>
+</p>
+
 <p align="center">The depths are alive, and they're coming for you. From the center of a shifting geometric arena, waves of enemies erupt outward, closing in with brutal speed. As the lone defender circling the rim, every second counts — track their movement, line up the shot, and cut them down before they break through. Survive one wave, and the arena reshapes itself, sharper and faster, daring you to keep up.</p>
 
 <p align="center">
