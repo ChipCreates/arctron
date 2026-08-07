@@ -7,7 +7,7 @@
 <p align="center">The depths are alive, and they're coming for you. From the center of a shifting geometric arena, waves of enemies erupt outward, closing in with brutal speed. As the lone defender circling the rim, every second counts — track their movement, line up the shot, and cut them down before they break through. Survive one wave, and the arena reshapes itself, sharper and faster, daring you to keep up.</p>
 
 <p align="center">
-  Arctron is a modern vector arcade shooter forged from the intensity and simplicity of classic coin-op games. Master the rhythm of movement and fire, carve out your score through precision under pressure, and hold the line against an assault that never stops climbing. Built with Tauri 2, React/TypeScript, and a high-performance Rust/WASM engine, Arctron delivers relentless arcade action to Android, Linux, Windows, and the Web.
+  Arctron is a modern vector arcade shooter forged from the intensity and simplicity of classic coin-op games. Master the rhythm of movement and fire, carve out your score through precision under pressure, and hold the line against an assault that never stops climbing. Built with Tauri 2, React/TypeScript, and a high-performance Rust/WASM engine, Arctron delivers relentless arcade action to Android, Linux, Windows, macOS, and the Web.
 </p>
 
 <p align="center"><a href="https://chipcreates.github.io/arctron/"><strong>▶ Play now in your browser</strong></a></p>
@@ -197,11 +197,16 @@ install required, playable directly, and installable as a PWA from the browser's
 prompt. Auto-deployed from `main` via
 [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
 
-No tagged native-platform releases have been published yet. CI currently builds a Windows bundle
-on every push to `main` as a **workflow artifact** (not a public Release) — see the
-[Actions tab](https://github.com/ChipCreates/arctron/actions/workflows/windows-build.yml) for
-the latest run and its downloadable artifact. Once a tagged release workflow publishes signed
-build outputs, per-platform download links will be added here.
+**Native builds**: **[Latest release](https://github.com/ChipCreates/arctron/releases/latest)** —
+Linux (`.deb`/`.rpm`/AppImage), Windows (NSIS `.exe`/MSI), macOS (universal `.dmg`), and Android
+(`.apk`/`.aab`). Cut via [`.github/workflows/release.yml`](.github/workflows/release.yml) on
+every `v*` tag push. The Android build is signed with the maintainer's release key; Windows/
+macOS/Linux builds are unsigned, so expect an OS security prompt (SmartScreen, Gatekeeper, etc.)
+on first launch.
+
+CI also builds every push to `main` per-platform as a downloadable workflow artifact (not
+attached to a Release) — see the [Actions tab](https://github.com/ChipCreates/arctron/actions)
+for the latest in-progress build.
 
 ## Project layout
 
