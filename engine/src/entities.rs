@@ -266,6 +266,15 @@ pub struct GameState {
     pub events: Vec<EngineEvent>,
     pub rng: Rng,
     pub input: EngineInput,
+    // Short grace window (see game.rs's INPUT_GRACE_S) that keeps the
+    // snap-to-nearest-lane ease from kicking in immediately after real
+    // movement input — needed because a single real-time frame can run
+    // several fixed ticks back-to-back (the JS-side catch-up accumulator),
+    // and f_lane_delta is consumed/zeroed after the first of those sees it,
+    // so without this the later sub-ticks in that same frame would read
+    // "no active input" and start undoing the movement they're still part
+    // of. Also smooths over normal touchmove event gaps on touch input.
+    pub input_grace: f32,
     // Kill-streak multiplier state — combo_kills resets to 0 either when
     // combo_timer runs out (no kill for COMBO_WINDOW seconds) or the player
     // takes real damage; see game.rs.
@@ -326,6 +335,7 @@ pub fn new_game(seed: u64, difficulty: Difficulty) -> GameState {
         events: Vec::new(),
         rng: Rng::new(seed),
         input: EngineInput::default(),
+        input_grace: 0.0,
         combo_kills: 0,
         combo_timer: 0.0,
         energy: 0.0,

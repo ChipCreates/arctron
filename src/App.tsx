@@ -291,7 +291,13 @@ function App() {
         unlockedAchievements={unlockedAchievements}
       />
       <AchievementToast unlockedIds={pendingUnlocks} />
-      {isTouch && <TouchControls inputManager={inputManagerRef.current} />}
+      {/* #overlay (StartScreen/GameOverOverlay) is a translucent backdrop
+          (rgba alpha, not opaque) sitting above #touch's z-index, so the
+          jog-wheel/fire/zap show through it if mounted underneath — only
+          show touch controls while there's actually a run to control. */}
+      {isTouch && (gameState === STATE.PLAY || gameState === STATE.TRANS) && (
+        <TouchControls inputManager={inputManagerRef.current} />
+      )}
       {gameState === STATE.START && activeOverlay === null && (
         <StartScreen
           onStart={handleStart}

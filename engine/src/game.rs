@@ -44,6 +44,18 @@ const POWERUP_DROP_CHANCE: f32 = 0.04;
 const POWERUP_SPEED: f32 = 0.12;
 const DOUBLE_FIRE_DUR: f32 = 6.0;
 
+/// How long the snap-to-nearest-lane ease waits after the last real
+/// movement input before it starts pulling f_lane toward the nearest whole
+/// lane. Needs to be long enough to bridge (a) several fixed ticks running
+/// back-to-back in one real frame under the JS-side catch-up accumulator
+/// (f_lane_delta is consumed after the first of those sees it, so later
+/// sub-ticks in the same frame would otherwise look input-less) and (b)
+/// ordinary gaps between touchmove-event-driven pad deltas — without this,
+/// the snap fights actively-in-progress dragging and movement reads as
+/// sluggish/sticky. Short enough that a genuinely idle player still snaps
+/// to their lane quickly.
+const INPUT_GRACE_S: f32 = 0.12;
+
 /// Energy gained per direct-bullet kill (8 kills to fill), while no shield
 /// charge is already banked. Zap kills don't contribute — same "not a skill
 /// expression" reasoning as POWERUP_DROP_CHANCE/combo exclusion above.
@@ -256,13 +268,21 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         g.player.lane = tube.wrap(g.player.f_lane.round() as i32);
     }
     g.input.f_lane_delta = 0.0;
+    if moving_by_dir || moving_by_pad {
+        g.input_grace = INPUT_GRACE_S;
+    } else {
+        g.input_grace = (g.input_grace - dt).max(0.0);
+    }
     // User-requested (2026-08-06): movement itself stays continuous/smooth,
     // but once there's no active movement input, ease fLane the rest of the
     // way to the nearest lane rather than leaving the player resting at
     // whatever fractional lane position it happened to stop at — otherwise
     // the visible player marker can sit visibly off-center from the lane
-    // it's about to fire/collide in. Not in the original.
-    if !moving_by_dir && !moving_by_pad && !g.player.dead {
+    // it's about to fire/collide in. Not in the original. Gated on
+    // input_grace (see INPUT_GRACE_S), not the current tick's raw
+    // moving_by_dir/moving_by_pad, so this doesn't fight movement that's
+    // still actively in progress across sub-ticks/touch-event gaps.
+    if g.input_grace <= 0.0 && !g.player.dead {
         let n = tube.n as f32;
         let cur = g.player.f_lane;
         let nearest = ((cur.round() % n) + n) % n;
@@ -768,6 +788,54 @@ mod tests {
         // lane is always the nearest whole lane to the continuous position
         let tube = g.tube.unwrap();
         assert_eq!(g.player.lane, tube.wrap(g.player.f_lane.round() as i32));
+    }
+
+    #[test]
+    fn snap_to_lane_waits_for_the_input_grace_window_before_easing_back() {
+        let mut g = make_state();
+        // f_lane_delta arrives already in lane units (JS does the
+        // pixels-per-lane conversion before calling set_input) — 0.3 lanes,
+        // well under the half-lane snap threshold, so if the snap weren't
+        // grace-gated, the very next tick (which sees f_lane_delta already
+        // consumed back to 0.0) would immediately start undoing it back to
+        // 0 instead of holding.
+        set_input(
+            &mut g,
+            EngineInput {
+                dir: 0,
+                f_lane_delta: 0.3,
+                firing: false,
+                zap_queued: false,
+            },
+        );
+        tick(&mut g, VIEWPORT);
+        let after_input = g.player.f_lane;
+        assert!(after_input > 0.0);
+
+        set_input(
+            &mut g,
+            EngineInput {
+                dir: 0,
+                f_lane_delta: 0.0,
+                firing: false,
+                zap_queued: false,
+            },
+        );
+        tick(&mut g, VIEWPORT);
+        assert_eq!(
+            g.player.f_lane, after_input,
+            "snap must not ease back while still inside the input grace window"
+        );
+
+        // Run well past the grace window with no further input.
+        let steps = (INPUT_GRACE_S / FIXED_DT).ceil() as u32 + 2;
+        for _ in 0..steps {
+            tick(&mut g, VIEWPORT);
+        }
+        assert_eq!(
+            g.player.f_lane, 0.0,
+            "once the grace window lapses, snap eases back to the nearest lane"
+        );
     }
 
     #[test]
