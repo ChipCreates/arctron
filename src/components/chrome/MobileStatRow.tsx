@@ -5,6 +5,8 @@ interface MobileStatRowProps {
   level: number;
   comboMultiplier: number;
   lives: number;
+  energy: number;
+  shieldCharges: number;
 }
 
 // STATUS has no dedicated backend concept — it's derived from state that
@@ -17,7 +19,14 @@ function deriveStatus(lives: number, comboMultiplier: number): { label: string; 
   return { label: "NOMINAL", tone: "cyan" };
 }
 
-export default function MobileStatRow({ score, level, comboMultiplier, lives }: MobileStatRowProps) {
+export default function MobileStatRow({
+  score,
+  level,
+  comboMultiplier,
+  lives,
+  energy,
+  shieldCharges,
+}: MobileStatRowProps) {
   const status = deriveStatus(lives, comboMultiplier);
   return (
     <div className="chrome-mobile-stat-row">
@@ -30,6 +39,15 @@ export default function MobileStatRow({ score, level, comboMultiplier, lives }: 
       <StatCard label="STATUS" tone={status.tone}>
         <span className={`status-dot status-dot-${status.tone}`} aria-hidden="true" />
         {status.label}
+      </StatCard>
+      {/* Always-visible, matching DesktopRightPanel's ENERGY card — the
+          PILOT tab's SHIELD row/bar duplicates this for anyone who wants
+          the detail view, but energy shouldn't require a tab tap to see
+          at a glance the way desktop's side panel doesn't. */}
+      <StatCard label="SHIELD" tone="cyan" className="stat-card-narrow">
+        <div className={`energy-bar${shieldCharges > 0 ? " ready" : ""}`}>
+          <div className="energy-bar-fill" style={{ width: `${Math.round(energy * 100)}%` }} />
+        </div>
       </StatCard>
     </div>
   );

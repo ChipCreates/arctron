@@ -70,7 +70,14 @@ export default function GameChrome({
 
       {isTouch ? (
         <>
-          <MobileStatRow score={hud.score} level={hud.level} comboMultiplier={hud.comboMultiplier} lives={hud.lives} />
+          <MobileStatRow
+            score={hud.score}
+            level={hud.level}
+            comboMultiplier={hud.comboMultiplier}
+            lives={hud.lives}
+            energy={hud.energy}
+            shieldCharges={hud.shieldCharges}
+          />
           {mobileTab === "pilot" && (
             <PilotPanel
               lives={hud.lives}

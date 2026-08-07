@@ -252,6 +252,13 @@ canvas {
   pointer-events: all;
 }
 
+/* SHIELD's value is just a slim bar, not text — give STATUS's longer
+   labels ("COMBO ACTIVE") more of the row's width instead of splitting it
+   evenly four ways. */
+.chrome-mobile-stat-row .stat-card-narrow {
+  flex: 0 1 64px;
+}
+
 .chrome-mobile-tabbar {
   position: fixed;
   left: 0;
