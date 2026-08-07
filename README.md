@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/pwa-512.png" alt="Arctron" width="160" />
+  <img src="docs/images/arctron.png" alt="Arctron" width="600" />
 </p>
 
 <h1 align="center">Arctron</h1>
