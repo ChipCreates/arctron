@@ -177,31 +177,37 @@ pub fn shape_extent(shape: Shape, is_portrait: bool) -> (f32, f32) {
 }
 
 /// The screen space actually free for the tube, after leaving room for the
-/// HUD strip up top and whichever touch controls are on screen.
-pub fn available_play_area(viewport: Viewport) -> (f32, f32) {
+/// HUD strip up top and whichever touch controls are on screen. Returns
+/// `(avail_w, avail_h, cy)` — `cy` is the vertical center of that safe zone
+/// (not the raw viewport midpoint; see the comment above its computation
+/// below for why that distinction matters).
+pub fn available_play_area(viewport: Viewport) -> (f32, f32, f32) {
     let w = viewport.w;
     let h = viewport.h;
     let is_touch = viewport.is_touch;
     let portrait = h >= w;
     let top_margin = 58.0;
-    let bottom_margin = if is_touch {
-        if portrait {
-            (h * 0.30).max(150.0)
-        } else {
-            60.0
-        }
-    } else {
-        34.0
-    };
+    // The jog-wheel/fire/zap controls and the tab bar beneath them are
+    // bottom-anchored the same way regardless of orientation (App.css's
+    // .jog-wheel/#btnFire/#btnZap) — this used to branch on portrait vs.
+    // landscape back when the old swipe-pad control layout genuinely
+    // differed by orientation, but that stopped being true once the touch
+    // controls were reworked into a jog-wheel + tab bar, so one formula
+    // now covers both.
+    let bottom_margin = if is_touch { (h * 0.30).max(190.0) } else { 34.0 };
     let side_margin = if is_touch && !portrait {
         (w * 0.15).max(120.0)
     } else {
         (w.min(h) * 0.035).max(14.0)
     };
-    (
-        (w - side_margin * 2.0).max(120.0),
-        (h - top_margin - bottom_margin).max(120.0),
-    )
+    let avail_h = (h - top_margin - bottom_margin).max(120.0);
+    // top_margin and bottom_margin are asymmetric (bottom reserves extra
+    // room for touch controls) — centering at the raw viewport midpoint
+    // (h / 2) ignores that asymmetry and pushes the tube down into the
+    // bottom margin instead of leaving it clear. side_margin is symmetric
+    // (w - side_margin * 2), so cx doesn't need the same correction.
+    let cy = top_margin + avail_h / 2.0;
+    ((w - side_margin * 2.0).max(120.0), avail_h, cy)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -243,9 +249,9 @@ impl Tube {
 
     pub fn layout(&mut self, viewport: Viewport) {
         self.cx = viewport.w / 2.0;
-        self.cy = viewport.h / 2.0;
         self.is_portrait = viewport.h >= viewport.w;
-        let (avail_w, avail_h) = available_play_area(viewport);
+        let (avail_w, avail_h, cy) = available_play_area(viewport);
+        self.cy = cy;
         let (ext_mx, ext_my) = shape_extent(self.shape, self.is_portrait);
         let r_by_w = (avail_w / 2.0) / ext_mx;
         let r_by_h = (avail_h / 2.0) / ext_my;
