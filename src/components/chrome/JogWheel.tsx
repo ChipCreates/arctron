@@ -8,16 +8,22 @@ interface JogWheelProps {
   inputManager: InputManager;
 }
 
-// Visual/haptic rework of the old invisible #swipePad drag zone — the
-// underlying input contract (InputManager.addPadDeltaPixels, a raw relative
-// pixel delta, unbounded and not rate-scaled by dt in Rust: see
-// engine/src/game.rs) is unchanged. Only what the control looks and feels
-// like changes, to read as a spinner/potentiometer knob rather than an
-// invisible drag-anywhere zone.
-const DEG_PER_PIXEL = 1.2; // purely visual — independent of input.ts's PX_PER_LANE
+// Visual/haptic rework of the old invisible #swipePad drag zone. The
+// underlying engine input contract (InputManager.addPadDeltaPixels, a raw
+// relative pixel delta, unbounded and not rate-scaled by dt: see
+// engine/src/game.rs) is unchanged — what changed here is that this control
+// is a circular dial with tick marks, which invites tracing an arc around
+// its rim rather than a flat left-right swipe. Tracking only horizontal
+// clientX (the original approach) nets close to zero delta for that motion
+// — a full or partial circle returns clientX close to where it started.
+// This tracks the actual angle from the wheel's center instead, and
+// converts angular delta to an equivalent arc-length in pixels
+// (radius * radians) so it can still feed the existing pixel-based
+// contract/sensitivity (PX_PER_LANE in input.ts) without a second tunable.
+const DEAD_ZONE_PX = 14; // ignore angle readings too close to center (unstable atan2)
 const DETENT_DEG = 12; // haptic tick every N degrees of accumulated rotation
 const INERTIA_DECAY = 0.92; // per animation frame
-const INERTIA_MIN_VELOCITY = 0.05; // px/ms, below which inertia stops
+const INERTIA_MIN_ANGULAR_VELOCITY = 0.0006; // rad/ms, below which inertia stops
 const INERTIA_MAX_MS = 600;
 
 export default function JogWheel({ inputManager }: JogWheelProps) {
@@ -36,18 +42,25 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
 
     let touchId: number | null = null;
     let mouseDown = false;
-    let lastX = 0;
+    let centerX = 0;
+    let centerY = 0;
+    let radiusPx = 1;
+    let lastAngle = 0;
     let lastMoveTime = 0;
-    let recentVelocity = 0; // px/ms, exponentially smoothed
+    let recentAngularVelocity = 0; // rad/ms, exponentially smoothed
     let inertiaRaf = 0;
 
     function applyRotation() {
       dial!.style.transform = `rotate(${rotationDeg.current}deg)`;
     }
 
-    function feedDelta(dxPixels: number) {
+    // dxPixels is an arc-length-equivalent distance (radiusPx * deltaAngle),
+    // deltaAngleRad is the raw angle change — the visual dial rotates 1:1
+    // with the traced angle, while the engine still sees a plain pixel
+    // delta through the existing contract.
+    function feedDelta(dxPixels: number, deltaAngleRad: number) {
       inputManager.addPadDeltaPixels(dxPixels);
-      rotationDeg.current += dxPixels * DEG_PER_PIXEL;
+      rotationDeg.current += deltaAngleRad * (180 / Math.PI);
       applyRotation();
       if (Math.abs(rotationDeg.current - lastHapticDeg.current) >= DETENT_DEG) {
         lastHapticDeg.current = rotationDeg.current;
@@ -62,32 +75,55 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       }
     }
 
-    function dragStart(clientX: number) {
+    function angleAt(clientX: number, clientY: number): number {
+      return Math.atan2(clientY - centerY, clientX - centerX);
+    }
+
+    function dragStart(clientX: number, clientY: number) {
       stopInertia();
       ensureAudio();
       wheel!.classList.add("touched");
       inputManager.setPadHeld(true);
-      lastX = clientX;
+      const rect = wheel!.getBoundingClientRect();
+      centerX = rect.left + rect.width / 2;
+      centerY = rect.top + rect.height / 2;
+      radiusPx = Math.min(rect.width, rect.height) / 2;
+      lastAngle = angleAt(clientX, clientY);
       lastMoveTime = performance.now();
-      recentVelocity = 0;
+      recentAngularVelocity = 0;
       // TEMPORARY, see jogWheelDebug.ts
       jogWheelDebug.active = true;
       jogWheelDebug.totalDx = 0;
     }
 
-    function dragMove(clientX: number) {
+    function dragMove(clientX: number, clientY: number) {
       const now = performance.now();
       const dt = Math.max(1, now - lastMoveTime);
-      const dx = clientX - lastX;
-      lastX = clientX;
+      const dx = clientX - centerX;
+      const dy = clientY - centerY;
+      if (Math.hypot(dx, dy) < DEAD_ZONE_PX) {
+        // Too close to center for a stable angle — don't update lastAngle
+        // either, so the next real sample computes delta from the last
+        // good reading rather than from a jittery near-center one.
+        lastMoveTime = now;
+        return;
+      }
+      const angle = Math.atan2(dy, dx);
+      let deltaAngle = angle - lastAngle;
+      // Normalize to (-pi, pi] so crossing the wraparound point (e.g. -179deg
+      // to +179deg) reads as a small delta, not a near-full-circle jump.
+      if (deltaAngle > Math.PI) deltaAngle -= Math.PI * 2;
+      else if (deltaAngle < -Math.PI) deltaAngle += Math.PI * 2;
+      lastAngle = angle;
       lastMoveTime = now;
       // Smoothed so a single jittery sample right before release doesn't
       // dominate the inertia estimate.
-      recentVelocity = recentVelocity * 0.7 + (dx / dt) * 0.3;
+      recentAngularVelocity = recentAngularVelocity * 0.7 + (deltaAngle / dt) * 0.3;
+      const arcPixels = deltaAngle * radiusPx;
       // TEMPORARY, see jogWheelDebug.ts
-      jogWheelDebug.lastDx = dx;
-      jogWheelDebug.totalDx += dx;
-      feedDelta(dx);
+      jogWheelDebug.lastDx = arcPixels;
+      jogWheelDebug.totalDx += arcPixels;
+      feedDelta(arcPixels, deltaAngle);
     }
 
     function dragEnd() {
@@ -97,16 +133,17 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       // held flag right away rather than waiting for inertia to finish.
       inputManager.setPadHeld(false);
       jogWheelDebug.active = false; // TEMPORARY, see jogWheelDebug.ts
-      let velocity = recentVelocity;
-      if (Math.abs(velocity) < INERTIA_MIN_VELOCITY) return;
+      let angularVelocity = recentAngularVelocity;
+      if (Math.abs(angularVelocity) < INERTIA_MIN_ANGULAR_VELOCITY) return;
       const inertiaStart = performance.now();
       function step(now: number) {
-        if (now - inertiaStart > INERTIA_MAX_MS || Math.abs(velocity) < INERTIA_MIN_VELOCITY) {
+        if (now - inertiaStart > INERTIA_MAX_MS || Math.abs(angularVelocity) < INERTIA_MIN_ANGULAR_VELOCITY) {
           inertiaRaf = 0;
           return;
         }
-        feedDelta(velocity * 16); // ~one frame's worth of pixels at this velocity
-        velocity *= INERTIA_DECAY;
+        const deltaAngle = angularVelocity * 16; // ~one frame's worth at this angular velocity
+        feedDelta(deltaAngle * radiusPx, deltaAngle);
+        angularVelocity *= INERTIA_DECAY;
         inertiaRaf = requestAnimationFrame(step);
       }
       inertiaRaf = requestAnimationFrame(step);
@@ -117,14 +154,14 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       const t = e.changedTouches[0];
       touchId = t.identifier;
       jogWheelDebug.touchEvents = 0; // TEMPORARY, see jogWheelDebug.ts
-      dragStart(t.clientX);
+      dragStart(t.clientX, t.clientY);
     }
     function onTouchMove(e: TouchEvent) {
       e.preventDefault();
       for (const t of Array.from(e.changedTouches)) {
         if (t.identifier === touchId) {
           jogWheelDebug.touchEvents++; // TEMPORARY, see jogWheelDebug.ts
-          dragMove(t.clientX);
+          dragMove(t.clientX, t.clientY);
         }
       }
     }
@@ -139,12 +176,12 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
     function onMouseDown(e: MouseEvent) {
       mouseDown = true;
       jogWheelDebug.mouseEvents = 0; // TEMPORARY, see jogWheelDebug.ts
-      dragStart(e.clientX);
+      dragStart(e.clientX, e.clientY);
     }
     function onWindowMouseMove(e: MouseEvent) {
       if (mouseDown) {
         jogWheelDebug.mouseEvents++; // TEMPORARY, see jogWheelDebug.ts
-        dragMove(e.clientX);
+        dragMove(e.clientX, e.clientY);
       }
     }
     function onWindowMouseUp() {

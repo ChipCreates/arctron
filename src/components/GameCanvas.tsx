@@ -185,6 +185,7 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
     let accumulator = 0;
     let hudAccum = 0;
     let hitStopUntil = 0;
+    let lastDebugLog = 0; // TEMPORARY, see loop()'s debug block
 
     function loop(now: number) {
       const frameDt = Math.min(0.25, (now - last) / 1000);
@@ -235,6 +236,19 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
             `grace:${w.input_grace().toFixed(3)}\n` +
             `wheel active:${jogWheelDebug.active} touchEv:${jogWheelDebug.touchEvents} mouseEv:${jogWheelDebug.mouseEvents}\n` +
             `wheel lastDx:${jogWheelDebug.lastDx.toFixed(1)} totalDx:${jogWheelDebug.totalDx.toFixed(1)}`;
+        }
+        // TEMPORARY: mirror the same numbers to console (visible via `adb
+        // logcat`) so this can be read off-device, throttled to ~10Hz and
+        // only while the wheel is actually being dragged to avoid flooding.
+        if (jogWheelDebug.active && now - lastDebugLog > 100) {
+          lastDebugLog = now;
+          // eslint-disable-next-line no-console
+          console.log(
+            `[JOGDEBUG] dir=${dir} padActive=${padActive} fLaneDelta=${fLaneDelta.toFixed(3)} ` +
+              `f_lane=${w.player_f_lane().toFixed(3)} lane=${w.player_lane()} grace=${w.input_grace().toFixed(3)} ` +
+              `touchEv=${jogWheelDebug.touchEvents} mouseEv=${jogWheelDebug.mouseEvents} ` +
+              `lastDx=${jogWheelDebug.lastDx.toFixed(1)} totalDx=${jogWheelDebug.totalDx.toFixed(1)}`,
+          );
         }
 
         const currentState = stateName(w.state());
