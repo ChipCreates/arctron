@@ -194,7 +194,14 @@ impl World {
         self.state = game::start_game(seed_u64, viewport(w, h, is_touch), difficulty_from_code(difficulty));
     }
 
-    pub fn set_input(&mut self, dir: i8, f_lane_delta: f32, firing: bool, zap_queued: bool) {
+    pub fn set_input(
+        &mut self,
+        dir: i8,
+        f_lane_delta: f32,
+        firing: bool,
+        zap_queued: bool,
+        pad_active: bool,
+    ) {
         game::set_input(
             &mut self.state,
             EngineInput {
@@ -202,6 +209,7 @@ impl World {
                 f_lane_delta,
                 firing,
                 zap_queued,
+                pad_active,
             },
         );
     }

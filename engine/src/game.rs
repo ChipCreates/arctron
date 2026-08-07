@@ -268,7 +268,13 @@ pub fn tick(g: &mut GameState, viewport: Viewport) {
         g.player.lane = tube.wrap(g.player.f_lane.round() as i32);
     }
     g.input.f_lane_delta = 0.0;
-    if moving_by_dir || moving_by_pad {
+    // pad_active (held for the whole duration of a jog-wheel drag, not just
+    // ticks with a nonzero delta) matters as much as moving_by_pad itself —
+    // a slow, deliberate drag or a pause between separate flick gestures
+    // can go several ticks without producing any delta while the finger is
+    // still down, and without this the snap would kick in and fight
+    // progress the player hasn't released yet.
+    if moving_by_dir || moving_by_pad || g.input.pad_active {
         g.input_grace = INPUT_GRACE_S;
     } else {
         g.input_grace = (g.input_grace - dt).max(0.0);
@@ -772,6 +778,7 @@ mod tests {
                 f_lane_delta: 0.0,
                 firing: false,
                 zap_queued: false,
+                pad_active: false,
             },
         );
         let steps = 15; // 15 * FIXED_DT (1/60) = 0.25s of sustained movement
@@ -806,6 +813,7 @@ mod tests {
                 f_lane_delta: 0.3,
                 firing: false,
                 zap_queued: false,
+                pad_active: false,
             },
         );
         tick(&mut g, VIEWPORT);
@@ -819,6 +827,7 @@ mod tests {
                 f_lane_delta: 0.0,
                 firing: false,
                 zap_queued: false,
+                pad_active: false,
             },
         );
         tick(&mut g, VIEWPORT);
@@ -836,6 +845,68 @@ mod tests {
             g.player.f_lane, 0.0,
             "once the grace window lapses, snap eases back to the nearest lane"
         );
+    }
+
+    #[test]
+    fn snap_stays_suppressed_while_pad_is_held_even_across_ticks_with_no_delta() {
+        // Mirrors a real jog-wheel drag: a burst of delta, then several
+        // ticks where the finger is still down (pad_active) but happened
+        // not to produce a fresh delta that tick (a slow drag, or a brief
+        // pause mid-gesture) — snap must not creep in during those ticks,
+        // only after the pad is actually released.
+        let mut g = make_state();
+        set_input(
+            &mut g,
+            EngineInput {
+                dir: 0,
+                f_lane_delta: 0.3,
+                firing: false,
+                zap_queued: false,
+                pad_active: true,
+            },
+        );
+        tick(&mut g, VIEWPORT);
+        let after_input = g.player.f_lane;
+        assert!(after_input > 0.0);
+
+        // Held down, no new delta, for well longer than INPUT_GRACE_S alone
+        // would cover — this is exactly the case moving_by_pad-only gating
+        // got wrong.
+        set_input(
+            &mut g,
+            EngineInput {
+                dir: 0,
+                f_lane_delta: 0.0,
+                firing: false,
+                zap_queued: false,
+                pad_active: true,
+            },
+        );
+        let steps = (INPUT_GRACE_S / FIXED_DT).ceil() as u32 + 10;
+        for _ in 0..steps {
+            tick(&mut g, VIEWPORT);
+        }
+        assert_eq!(
+            g.player.f_lane, after_input,
+            "snap must not activate while the pad is still held, regardless of how long since the last delta"
+        );
+
+        // Release — now the grace window (measured from release) applies
+        // and it should snap.
+        set_input(
+            &mut g,
+            EngineInput {
+                dir: 0,
+                f_lane_delta: 0.0,
+                firing: false,
+                zap_queued: false,
+                pad_active: false,
+            },
+        );
+        for _ in 0..steps {
+            tick(&mut g, VIEWPORT);
+        }
+        assert_eq!(g.player.f_lane, 0.0, "releasing the pad lets the snap resume after its grace window");
     }
 
     #[test]
@@ -1251,6 +1322,7 @@ mod tests {
                 f_lane_delta: 0.0,
                 firing: true,
                 zap_queued: false,
+                pad_active: false,
             },
         );
         // Double-fire's 0.07s interval fires roughly every 5 ticks; the

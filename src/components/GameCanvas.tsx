@@ -191,8 +191,8 @@ const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(function GameCa
       if (w) {
         const { w: vw, h: vh, isTouch: touch } = viewportRef.current;
 
-        const { dir, fLaneDelta, firing, zapQueued } = inputManager.sample();
-        w.set_input(dir, fLaneDelta, firing, zapQueued);
+        const { dir, fLaneDelta, firing, zapQueued, padActive } = inputManager.sample();
+        w.set_input(dir, fLaneDelta, firing, zapQueued, padActive);
 
         // Manual pause and hit-stop both work the same way: skip
         // accumulating real time and skip ticking, so simulation time

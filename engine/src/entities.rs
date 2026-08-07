@@ -226,6 +226,13 @@ pub struct EngineInput {
     pub f_lane_delta: f32,
     pub firing: bool,
     pub zap_queued: bool,
+    /// True for the whole time a touch/mouse drag on the jog-wheel is held
+    /// down, not just on ticks where it produced a nonzero f_lane_delta —
+    /// see game.rs's INPUT_GRACE_S comment for why a per-tick-only signal
+    /// isn't enough to keep the snap-to-lane ease from fighting a real,
+    /// still-in-progress drag during the natural pauses between move events
+    /// (or between separate flick gestures) within one held-down session.
+    pub pad_active: bool,
 }
 
 pub struct GameState {

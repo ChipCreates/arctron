@@ -10,6 +10,7 @@ export interface InputSnapshot {
   fLaneDelta: number;
   firing: boolean;
   zapQueued: boolean;
+  padActive: boolean;
 }
 
 // Keys that both move/act in-game and would otherwise scroll the page.
@@ -35,6 +36,7 @@ export class InputManager {
   private keys: Record<string, boolean> = {};
   private keyZapQueued = false;
   private padFLaneDelta = 0;
+  private padActive = false;
   private touchFiring = false;
   private touchZapQueued = false;
   private gamepadZapHeld = false; // previous-poll state, for edge detection
@@ -65,6 +67,17 @@ export class InputManager {
     this.padFLaneDelta += dxPixels / PX_PER_LANE;
   }
 
+  /**
+   * Fed by the jog-wheel's drag start/end (held for the whole gesture, not
+   * just ticks with a fresh delta) — the engine's snap-to-lane ease needs
+   * this to know the pad is still actively being dragged even on ticks
+   * that didn't produce a delta (a slow drag, or a pause mid-gesture),
+   * see engine/src/game.rs's INPUT_GRACE_S.
+   */
+  setPadHeld(v: boolean): void {
+    this.padActive = v;
+  }
+
   /** Fed by TouchControls' on-screen fire button hold state. */
   setTouchFiring(v: boolean): void {
     this.touchFiring = v;
@@ -93,7 +106,7 @@ export class InputManager {
     this.keyZapQueued = false;
     this.touchZapQueued = false;
 
-    return { dir, fLaneDelta, firing, zapQueued };
+    return { dir, fLaneDelta, firing, zapQueued, padActive: this.padActive };
   }
 
   private pollGamepad(): { dir: -1 | 0 | 1; firing: boolean; zapQueued: boolean } {

@@ -65,6 +65,7 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
       stopInertia();
       ensureAudio();
       wheel!.classList.add("touched");
+      inputManager.setPadHeld(true);
       lastX = clientX;
       lastMoveTime = performance.now();
       recentVelocity = 0;
@@ -84,6 +85,10 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
 
     function dragEnd() {
       wheel!.classList.remove("touched");
+      // Inertia's own per-frame deltas keep refreshing the engine's grace
+      // window (moving_by_pad) on their own, so it's correct to drop the
+      // held flag right away rather than waiting for inertia to finish.
+      inputManager.setPadHeld(false);
       let velocity = recentVelocity;
       if (Math.abs(velocity) < INERTIA_MIN_VELOCITY) return;
       const inertiaStart = performance.now();
@@ -143,6 +148,12 @@ export default function JogWheel({ inputManager }: JogWheelProps) {
 
     return () => {
       stopInertia();
+      // If this unmounts mid-drag (e.g. the run pauses or ends while a
+      // finger is still down — TouchControls now only mounts during PLAY/
+      // TRANS), dragEnd's setPadHeld(false) never runs. Without this, the
+      // held flag would stay stuck true and permanently suppress the
+      // snap-to-lane ease for the rest of the InputManager's lifetime.
+      inputManager.setPadHeld(false);
       wheel.removeEventListener("touchstart", onTouchStart);
       wheel.removeEventListener("touchmove", onTouchMove);
       wheel.removeEventListener("touchend", onTouchEnd);
