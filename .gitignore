@@ -33,3 +33,10 @@ src/engine-wasm/
 
 # Local tooling state
 .claude/
+
+# Android release signing secrets — never commit. The keystore itself lives
+# outside the repo at ~/.android/arctron-release.jks; back it up somewhere
+# durable, losing it means a Play-Store-published app can never be updated.
+src-tauri/gen/android/**/keystore.properties
+*.jks
+*.keystore
