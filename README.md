@@ -16,7 +16,7 @@
   Arctron is a modern vector arcade shooter forged from the intensity and simplicity of classic coin-op games. Master the rhythm of movement and fire, carve out your score through precision under pressure, and hold the line against an assault that never stops climbing. Built with Tauri 2, React/TypeScript, and a high-performance Rust/WASM engine, Arctron delivers relentless arcade action to Android, Linux, Windows, macOS, and the Web.
 </p>
 
-<p align="center"><a href="https://chipcreates.github.io/arctron/"><strong>▶ Play now in your browser</strong></a></p>
+<p align="center"><a href="https://chipcreates.github.io/arctron/"><strong>▶ Play now in your browser</strong></a> · <a href="https://greyharbor.net/games/Arctron/">Part of Grey Harbor</a></p>
 
 <p align="center">
   <img src="docs/images/gameplay-desktop.png" alt="Desktop gameplay" width="70%" />
